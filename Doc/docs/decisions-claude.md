@@ -184,11 +184,126 @@
 - 롤백: 적용 전이면 migration 파일 삭제. 적용 후에는 개발 DB를 DB 명세 6절 정리 절차로 재구성(개발 DB 한정, 관리자 수행)
 - 결정자: 박소명
 
+## D-012 DEV-01 업무 코드(enum) 허용 값
+
+- 날짜: 2026-11-30
+- 상태: 결정
+- 관련: DEV-01 WP-01-01/02, D-011(`text` + CHECK), 기획안 v0.4 §5~§9·§11, 설계서 v1.4 §3~§5, v0.2 FR-027
+- 충돌 내용: 설계 문서에 값이 정해진 코드와 정해지지 않은 코드가 섞여 있다. 정해지지 않은 값은 Claude 초안을 사용자가 검토·승인했다.
+- 결정: 아래 값을 CHECK 제약과 `common` enum에 동일하게 사용한다. 표기는 대문자 snake_case. [문서]는 설계 문서 확정값이다.
+  - 자산: `os_family` LINUX/UNIX/WINDOWS [문서], `env` DEV/TEST/PROD, `criticality` HIGH/MEDIUM/LOW(NULL 허용)
+  - endpoint: `protocol` SSH/WINRM_HTTPS. OS군 호환(LINUX·UNIX→SSH, WINDOWS→WINRM_HTTPS)을 CHECK로 강제
+  - 노출: `type` INTERNAL_ACCESS/INTERNET_EXPOSURE, 상태 UNKNOWN/NOT_EXPOSED/EXPOSED(기본 UNKNOWN), `source` ADMIN_CLAIM/OBSERVED
+  - 제품: `category` OS_COMPONENT/SECURITY_TOOL/RUNTIME/WEB_SERVER/WAS/DATABASE/MIDDLEWARE/LIBRARY/OTHER, `version_scheme` RPM/DPKG/DOTTED_NUMERIC/JAVA/SEMVER/WINDOWS_BUILD/AIX_LPP/SOLARIS_PKG/HPUX_SW/OPAQUE, `support_level` SUPPORTED/LIMITED/NOT_SUPPORTED/CATALOG_ONLY, 별칭 출처 RPM/DPKG/AIX_LPP/SOLARIS_PKG/HPUX_SW/WINDOWS_UNINSTALL/PROCESS/FILE/MANUAL
+  - 설치: `origin` AUTO/MANUAL(설계 문서에 없는 신규 컬럼, T-24 자동 병합 방지), `lifecycle` ACTIVE/REMOVAL_CANDIDATE/REMOVED/RETIRED
+  - 큐: `job_type` BASIC/CONNECTION_TEST/RULE_TEST/DEEP(DEEP은 생성 거부, 후속), `priority` NORMAL/HIGH/URGENT, `mode` MOCK/REAL [문서], `status` PENDING/RUNNING/RETRY_PENDING/SUCCESS/FAILED/TIMEOUT/CANCELLED [문서], `scan_runs.outcome` SUCCESS/PARTIAL_SUCCESS/FAILED/TIMEOUT/CANCELLED/ABANDONED
+  - 오류 코드 15종 [문서 v0.4 §8.2]: CONFIG_REQUIRED, POLICY_DENIED, HOST_KEY_MISMATCH, TLS_ERROR, AUTH_FAILED, PERMISSION_DENIED, CONNECTION_TIMEOUT, NETWORK_ERROR, PROBE_TIMEOUT, LIMIT_EXCEEDED, PARSE_ERROR, UNSUPPORTED, DB_ERROR, LEASE_LOST, CANCELLED
+  - 수집 범위: `scope` OS_INFO/PACKAGES/PROCESSES/LISTENING_PORTS/REGISTRY_UNINSTALL/HOTFIX/FILE_SCAN, `coverage.outcome` COMPLETE/PARTIAL/FAILED/SKIPPED/NOT_SUPPORTED, `workers.health` ACTIVE/DRAINING/STOPPED, 일정 `cadence` DAILY/WEEKLY·`target_type` ASSET/GROUP(기본 비활성)
+  - 관측: `detection_state` CONFIRMED/INFERRED/NOT_FOUND/UNVERIFIABLE/FAILED(FR-008), `freshness` FRESH/STALE/NEVER_COLLECTED [문서], `confidence` CONFIRMED/INFERRED, `running_state` RUNNING/NOT_RUNNING/UNKNOWN, OS 관측 `source` OS_RELEASE/UNAME/PACKAGE_MANAGER/WMI/REGISTRY/MOCK
+  - 보정·정합성: `field_code` OS(OS_NAME/OS_VERSION/KERNEL/ARCH)·설치(VERSION/INSTALL_PATH/RUNNING_STATE), `override.source` WEB/XLSX [문서], 보정 이벤트 CREATED/REEDITED/DEACTIVATED/LINKED/UNLINKED, `comparison_state` AUTO_ONLY/MATCH/MISMATCH/MANUAL_ONLY/UNVERIFIABLE [문서], `review_state` NONE/PENDING/ACKNOWLEDGED [문서], 정합성 이벤트 STATE_CHANGED/KEEP_MANUAL/ACCEPT_AUTO/REEDIT/REOPENED, 변경 이벤트 NEW_INSTALLATION/VERSION_CHANGED/REMOVAL_CANDIDATE/REAPPEARED/OS_CHANGED/RUNNING_STATE_CHANGED
+  - 규칙·이슈: 규칙 버전 DRAFT/VALIDATED/TESTED/ACTIVE/DISABLED/RETIRED [문서 v0.4 §9], 규칙 묶음 DRAFT/ACTIVE/RETIRED, 이슈 NEW/INVESTIGATING/COMPLETED/CLOSED, `source_mode` BOTH/AUTO/EFFECTIVE(기본 BOTH) [문서], 후보 CANDIDATE/NEEDS_REVIEW, 후보 사유 AUTO_MATCH/EFFECTIVE_MATCH/SOURCE_CONFLICT/NOT_COMPARABLE/BACKPORT_CHECK/STALE/UNVERIFIABLE
+  - 판단: `impact_state` NEEDS_REVIEW/POTENTIALLY_AFFECTED/AFFECTED/NOT_AFFECTED(기본 NEEDS_REVIEW, AFFECTED는 관리자 근거 필수), `action_state` NOT_STARTED/IN_PROGRESS/COMPLETED/RISK_ACCEPTED(COMPLETED는 재검증 증거 필수, 위험 수용 승인 절차는 DEC-16 운영 후속)
+  - 엑셀: `template_type` ASSET/OS_OVERRIDE/SOFTWARE/RULE/PRODUCT/ISSUE/ASSESSMENT, batch `status` UPLOADED/VALIDATED/VALIDATION_FAILED/COMMITTED/EXPIRED/CANCELLED/FAILED, 행 `operation` CREATE/UPDATE/DEACTIVATE/OVERRIDE/CREATE_MANUAL, 행 `status` VALID/WARNING/ERROR/CONFLICT
+  - 사용자·감사: 역할 VIEWER/OPERATOR/ADMIN/AUDITOR [문서], `audit_logs.outcome` SUCCESS/FAILURE/DENIED, `action`·`object_type`은 형식 CHECK(`^[A-Z][A-Z0-9_]{2,63}$`)만 두고 목록은 Java enum으로 관리
+- PROD 환경 처리: `env=PROD` 자산도 수집 대상에서 제외하지 않는다(환경 코드 기반 차단 없음). 실제 수집은 환경과 무관하게 기존 게이트(수집기 로컬 허용목록, 허가 기록, 호스트 신원 검증, REAL 기본 OFF, 미구성 시 CONFIG_REQUIRED)를 모두 통과해야 한다. 프로토타입 단계에서 운영 서버를 실제 수집 시험 대상으로 쓰는 것은 CLAUDE.md §4-1·§4-9 및 기획안 v0.4 §4 실제 연결 게이트에 따라 해당 서버 담당자 허가가 별도로 필요하다.
+- 영향 범위: DEV-01 migration CHECK 제약, `common` enum, 이후 DEV-02~08 DTO 검증
+- 검증: 개발자 수행 예정(NOT_RUN). 허용 외 값 INSERT 거부(CHECK), OS군·프로토콜 비호환 조합 거부
+- 롤백: 값 추가·변경은 신규 migration으로 CHECK 재정의(적용된 migration 수정 금지)
+- 결정자: 박소명
+
+## D-013 Jakarta Validation 추가
+
+- 날짜: 2026-11-30
+- 상태: 결정
+- 관련: DEV-01 WP-01-02, DEV-02, 기획안 v0.4 §3(검증: Jakarta Validation)·§12.1(400 `fieldErrors`), CLAUDE.md §3.3
+- 충돌 내용: 기획안 §3은 DTO 검증에 Jakarta Validation을 선정했으나 POM에 없어 CLAUDE.md §3.3 승인이 필요했다.
+- 대안:
+  1. 지금 추가하여 WP-01-02 공통 예외 처리에서 `fieldErrors`까지 연결
+  2. DEV-02까지 보류하고 자체 예외로 `fieldErrors` 형식만 구현
+  3. 도입하지 않고 API별 수동 검증
+- 결정: 1안. web 모듈에만 `org.springframework.boot:spring-boot-starter-validation`(버전 Boot 부모 관리)을 추가한다.
+  - Boot 4.0.10 BOM 관리 버전: Hibernate Validator 9.0.3.Final, `jakarta.validation-api` 3.1.1, `jboss-logging` 3.6.3.Final, `classmate` 1.7.3. EL은 기존 `tomcat-embed-el` 사용
+  - 요청 DTO(검증 애너테이션 포함)는 web 모듈에 둔다. common에는 애너테이션 없는 enum·오류 DTO만 두어 collector에 전파되지 않게 한다.
+  - 안전한 사용: 제약 메시지에 사용자 입력값(`${validatedValue}`)과 EL 식을 넣지 않고 고정 메시지 코드만 사용한다. 커스텀 검증기에서 사용자 입력으로 메시지 템플릿을 만들지 않는다.
+  - 업무 규칙 검증(revision, 권한, 상태 전이, OS군·프로토콜 호환)과 SQL 바인딩은 Service/Mapper에서 별도로 유지한다. Validation은 이를 대체하지 않는다.
+- 영향 범위: `web/pom.xml`, `Doc/docs/dependency-lock.md` 3·6·7절. `CLAUDE.md`/`AGENTS.md` §3.2 직접 의존성 표에는 아직 반영되지 않았다(공통 지침 수정은 별도 승인).
+- 라이선스: Apache-2.0(공개 정보 기준). 로컬 저장소에 아티팩트가 없어 POM 원문 대조 전이다.
+- 검증: 개발자 수행 예정(NOT_RUN). web `dependency:tree`로 해석 버전 확인, DEV-02 API에서 잘못된 입력이 400 `fieldErrors`로 반환되는지 확인
+- 롤백: `web/pom.xml`에서 의존성 제거, 검증 애너테이션을 Service 수동 검증으로 대체
+- 결정자: 박소명
+
+## D-014 security-guidance 플러그인 도입
+
+- 날짜: 2026-11-30
+- 상태: 결정
+- 관련: CLAUDE.md §0(취약점 검사 도구/플러그인 신규 도입은 기본 범위 밖, 사용자 별도 승인 시만), §9.1
+- 충돌 내용: `security-guidance@claude-plugins-official`(2.0.21)은 편집 시 패턴 경고, 턴 종료(Stop) 시 git diff LLM 검토, commit/push 시 에이전트 검토로 25종 이상 취약점 유형을 찾는다. CLAUDE.md §0의 "취약점 검사 도구/플러그인 신규 도입"에 해당한다.
+- 결정: 사용자 명시 승인으로 Claude Code 사용자 범위(user scope)에 설치한다. 기본 동작(패턴 경고, Stop 검토, commit/push 검토)을 그대로 쓴다.
+- 운영 기준:
+  - 플러그인이 알린 문제는 구현 중 확인한 오류로 보고 구현 범위에서 수정하거나 승인 요청한다(CLAUDE.md §0). 별도 점검 보고서는 만들지 않는다.
+  - 플러그인 경고가 없다는 것을 "취약점 없음"으로 표현하지 않는다. 별도 취약점 점검(SAST/DAST/SCA, 모의침투)은 계속 DEFERRED다.
+  - 저장소 파일(POM, CI)은 바꾸지 않는다. 개발 PC의 Claude Code 설정만 해당한다.
+  - LLM 검토는 diff 일부를 Claude Code 인증으로 Anthropic API에 보낸다(Claude Code 사용과 같은 경로). 끄려면 `ENABLE_CODE_SECURITY_REVIEW=0`, 전체 중지는 `SECURITY_GUIDANCE_DISABLE=1`.
+- 영향 범위: Claude Code 세션 동작(턴 종료 시 추가 검토로 시간·토큰 증가). 첫 세션 시작 시 `~/.claude/security/agent-sdk-venv`에 Agent SDK를 pip로 설치한다.
+- 검증: 해당 없음(개발 도구)
+- 롤백: `claude plugin uninstall security-guidance@claude-plugins-official -s user`
+- 결정자: 박소명
+
+## D-015 자산 담당자 표현
+
+- 날짜: 2026-11-30
+- 상태: 결정
+- 관련: DEV-01 WP-01-01, 기획안 v0.4 §5.1·§7(`assets.owner_id`), 설계서 v1.4 UI-03-F09
+- 충돌 내용: 기획안 §7은 `owner_id`만 적고 참조 대상을 정하지 않았다. 초안은 `users` FK(`owner_user_id`)였으나 담당자가 시스템 사용자가 아닐 수 있다.
+- 결정: 담당자 컬럼은 모두 `owner_name text`(NULL 허용, 1~100자, 앞뒤 공백·제어문자 금지)로 두고 `users` FK를 두지 않는다.
+  - 대상: `assets.owner_name`(자산 담당), `security_issues.owner_name`(이슈 담당), `assessments.owner_name`(판단·조치 담당)
+  - 작업 행위자(`created_by`, `updated_by`, `author`, `actor` 등)는 로그인 사용자이므로 `users` FK를 유지한다.
+- 영향 범위: `V002__assets_products_installations.sql`, `V007__issues_assessments_imports.sql`(미적용 상태에서 수정), `Doc/DB` 데이터 사전·ERD·sql 사본, DEV-02/07 DTO·엑셀(XLS-01/06/07)
+- 검증: 개발자 수행 예정(NOT_RUN)
+- 롤백: 적용 전이면 V002 수정 되돌림. 적용 후에는 새 migration으로 컬럼 변경
+- 결정자: 박소명
+
+## D-016 WP-01-01 물리설계 세부 확정
+
+- 날짜: 2026-11-30
+- 상태: 결정
+- 관련: DEV-01 WP-01-01, 기획안 v0.4 §7·§8.3, 설계서 v1.4 §5·UI-03-F13·UI-07-F11, T-16, T-24
+- 충돌 내용: 기획안 §7 논리 설계와 다르게 구체화한 부분이 있어 확인이 필요했다.
+- 결정:
+  1. 신선도(`freshness`)는 저장하지 않는다. `latest_*.last_success_at`과 설정 기준 시간으로 조회 시 FRESH/STALE/NEVER_COLLECTED를 계산한다(시간 경과로 값이 바뀌므로 저장 시 오래된 값이 남음).
+  2. §7에 없던 컬럼을 추가한다: `asset_endpoints.authorization_ref`(실제 수집 허가 기록), `installations.linked_installation_id`(수동 등록 설치 연결, T-24), `assessments.verification_evidence`(조치 완료 재검증 증거, T-16), `scan_jobs.max_attempts`(기본 3 = 재시도 2회), `audit_logs.actor_label`(비사용자 주체 표시).
+  3. 엑셀 업로드 개발 기본 한도(10 MiB, 5000행)를 `import_batches` CHECK 제약으로 고정한다. 한도 변경 시 설정과 새 migration을 함께 변경한다.
+- 영향 범위: V002, V004, V005, V007, `Doc/DB` 데이터 사전
+- 검증: 개발자 수행 예정(NOT_RUN). `Doc/CheckList/Project202701_DB_WP-01-01_개발자검증목록.md`
+- 롤백: 적용 전이면 migration 수정. 적용 후에는 새 migration
+- 결정자: 박소명
+
+## D-017 WP-01-02 런타임 권한·공통 API 오류 세부 방침
+
+- 날짜: 2026-11-30
+- 상태: 결정 (2026-11-30 사용자 승인, 제안 1~10 원안대로)
+- 관련: DEV-01 WP-01-02, 기획안 v0.4 §7(역할별 권한)·§8.2(작업 취소)·§12.1(오류 계약), 설계서 v1.4 §4.3, D-008, D-011-4, D-013, T-14, T-28, T-33, T-34
+- 충돌 내용: 기획안 §7은 "웹은 원본·완료 작업 변경 불가, 수집기는 제한 조회·claim·결과 저장" 원칙만 정한다. 컬럼 단위 범위, 웹의 작업 취소 방법, 정기 작업 생성 주체, 오류 코드 세분화, 쿼리 timeout 값은 문서에 없다.
+- 결정:
+  1. 권한은 테이블·컬럼 단위로 준다(V008). 컬럼 목록에 없는 값(id, created_at, occurred_at, scan_runs.started_at, 새 규칙 버전의 state 등)은 DB 기본값만 쓰고 애플리케이션이 지정할 수 없다. DELETE는 `user_roles`(역할 회수), `rule_set_members`(DRAFT 묶음 편집), `saved_filters`(본인 필터)에만 준다.
+  2. 웹은 `scan_jobs`에 INSERT만 한다(상태·lease 컬럼 제외 → 항상 PENDING 생성). 취소는 SECURITY DEFINER 함수 `request_scan_job_cancel(uuid)`로만 한다. 대기 작업(PENDING, RETRY_PENDING)은 즉시 CANCELLED, 실행 중 작업은 `cancel_requested`만 설정하고 수집기가 종료한다.
+  3. 수집기는 작업을 만들 수 없다. 정기 수집 작업의 생성 주체(웹 또는 수집기 스케줄러)는 WP-08-02에서 정하고 필요하면 새 migration으로 권한을 추가한다.
+  4. 수집기는 보정(`os_overrides`, `installation_overrides`, `override_events`)을 조회만 한다(T-28). 정합성 이벤트는 행위자·사유 컬럼 없이 쓸 수 있어 사용자 검토 이벤트(KEEP_MANUAL 등)를 만들 수 없다. 자산은 수집에 필요한 컬럼만 조회한다(담당자·설명 제외). 감사 로그는 INSERT만(조회 불가, 사용자 ID·IP·요청 키 컬럼 제외).
+  5. 엑셀 batch·행의 만료 후 정리(DELETE) 권한은 주지 않는다. WP-02-04에서 보존 정책과 함께 정한다.
+  6. API 오류 코드: 문서의 400/401/403/404/409/429/500에 405/406/413/415를 추가한다. 409는 `REVISION_CONFLICT`(최신 재조회), `STATE_CONFLICT`(상태 확인), `DUPLICATE_REQUEST`(요청 키 재사용)로 나눈다. DB 보호 트리거 거부(SQLSTATE 55000)와 잠금·교착은 409 `STATE_CONFLICT`, 서버 검증을 통과한 무결성 위반은 400으로 응답한다.
+  7. traceId는 서버가 요청마다 만든다(32자리 16진수). 클라이언트가 보낸 값은 쓰지 않는다. 응답 헤더 `X-Trace-Id`, 오류 본문, 로그(MDC), 감사 `correlation_id`에 같은 값을 쓴다.
+  8. 감사 기록: 성공한 업무 변경은 같은 트랜잭션(`AuditService.record`, 트랜잭션 필수), 실패·거부 결과는 별도 트랜잭션(`recordIndependently`)으로 남긴다.
+  9. MyBatis 쿼리 timeout 30초를 개발 기본값으로 둔다(웹 `application.properties`).
+  10. JSON 요청의 계약 외 필드는 400으로 거부한다(`spring.jackson.deserialization.fail-on-unknown-properties=true`).
+- 남는 미결정: 429 요청 제한의 기준(대상, 횟수, 시간)과 구현 방식. 오류 코드만 정의했고 제한 장치는 구현하지 않았다. 명세에 수치가 없어 DEV-02 인증 구현 때 결정이 필요하다.
+- 참고(결정 아님): Spring Boot 4에서 오류 설정 키가 `server.error.*`에서 `spring.web.error.*`로 바뀌어 기존 설정이 적용되지 않고 있었다. 기본값이 같아 노출은 없었으며 새 키로 고쳤다.
+- 영향 범위: `V008__runtime_role_grants.sql`, `common`(enum, 오류 DTO), `persistence`(TypeHandler, 감사), `web`(traceId 필터, 오류 처리, 설정), `Doc/DB` 데이터 사전 6절·환경 명세
+- 검증: 개발자 수행 예정(NOT_RUN). `Doc/CheckList/Project202701_DB_WP-01-02_개발자검증목록.md`
+- 롤백: 적용 전이면 V008 수정 또는 삭제. 적용 후에는 새 migration으로 GRANT/REVOKE 조정
+- 결정자: 박소명
+
 ---
 
 ## 미결정 항목
 
-| ID | 내용 | 상태 |
-|---|---|---|
-| D-012 | DEV-01 업무 코드(enum) 허용 값. 설계 문서에 값이 없는 항목은 Claude 초안 제시 후 승인 | 초안 검토 중 (2026-11-30) |
-| D-013 | `spring-boot-starter-validation`(Jakarta Validation) 추가 여부. 400 `fieldErrors` 입력 검증 방식 | 설명 후 승인 대기 (2026-11-30) |
+- 429 요청 제한 기준과 구현 방식 (DEV-02 인증 구현 시 결정, D-017 참조)
