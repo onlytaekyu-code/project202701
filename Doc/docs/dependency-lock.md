@@ -44,6 +44,7 @@
 | `org.apache.tomcat.embed:tomcat-embed-jasper` | 11.0.27 | Boot BOM (`tomcat.version`) | compile | web | Apache-2.0 |
 | `jakarta.servlet.jsp.jstl:jakarta.servlet.jsp.jstl-api` | 3.0.2 | Boot BOM | compile | web | EPL-2.0 / GPL-2.0 with Classpath Exception |
 | `org.glassfish.web:jakarta.servlet.jsp.jstl` | 3.0.1 | Boot BOM (`glassfish-jstl.version`) | compile | web | EPL-2.0 / GPL-2.0 with Classpath Exception |
+| `org.springframework.boot:spring-boot-starter-validation` | 4.0.10 | Boot BOM | compile | web | Apache-2.0 (D-013, 2026-11-30 추가. 전이: Hibernate Validator 9.0.3.Final, `jakarta.validation-api` 3.1.1, `jboss-logging` 3.6.3.Final, `classmate` 1.7.3 — BOM 관리 버전, 개발자 `dependency:tree`·라이선스 확인 필요) |
 | `org.mybatis.spring.boot:mybatis-spring-boot-starter` | 4.0.1 | 루트 `mybatis-spring-boot.version` | compile | persistence (→ web, collector 전이) | Apache-2.0 (부모 POM 기준, 개발자 확인 필요) |
 | `org.springframework.boot:spring-boot-starter-flyway` | 4.0.10 | Boot BOM | compile | db-migration | Apache-2.0 |
 | `org.flywaydb:flyway-database-postgresql` | 11.14.1 | Boot BOM (`flyway.version`) | compile | db-migration | Apache-2.0 (flyway-parent) |
@@ -117,6 +118,8 @@
 
 ## 5. 개발자 확인 결과
 
+체크리스트 형식 정리본: `Doc/CheckList/Project202701_DEV-00_개발자검증목록.md`
+
 | 항목 | 상태 |
 |---|---|
 | `mvnw -v`, `java -version` | 확인 (2026-11-27 개발자 보고). Java 25, Maven 3.9.16(Wrapper, D-007). 설계 기준(기획안 v0.3 §3)과 일치 |
@@ -139,7 +142,6 @@
 |---|---|---|
 | Spring Security | 인증·권한·CSRF | DEV-02 |
 | Apache POI | xlsx 읽기·쓰기 | DEV-02 / DEV-06 |
-| Jakarta Validation (`spring-boot-starter-validation`) | DTO 입력 검증 | DEV-02 (기획안 §3 후보) |
 | Apache MINA SSHD | Linux/Unix SSH 수집 | DEV-04 / DEV-05 |
 | MetricsHub WinRM Java | Windows 수집 | DEV-05 |
 | RE2/J | 안전한 정규식 | DEV-08 (기획안 §3 후보) |
@@ -150,3 +152,5 @@
 |---|---|---|
 | 2026-11-27 | 최초 작성. 멀티모듈 전환 후 직접 의존성 재배치, 루트 좌표 `project202701`, Maven Wrapper 3.9.16 | D-006, D-009, D-007 |
 | 2026-11-27 | Enforcer `banDynamicVersions` 내부 모듈 제외. 개발자 확인 결과(5절) 반영, 전 모듈 `dependency:tree` 대조로 4절 재작성 | D-010, D-008 |
+| 2026-11-30 | web에 `spring-boot-starter-validation` 추가(3절), 6절 승인 대기 목록에서 제거. 해석 결과·라이선스는 개발자 `dependency:tree`로 확인 예정 | D-013 |
+| 2026-11-30 | 5절에 DEV-00 체크리스트 경로 추가 | — |

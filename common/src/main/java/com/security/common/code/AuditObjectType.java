@@ -1,0 +1,33 @@
+package com.security.common.code;
+
+/**
+ * 감사 대상 유형. DB는 형식(^[A-Z][A-Z0-9_]{2,63}$)만 검사하고 값 목록은 이 enum으로 관리한다(D-012).
+ * <p>
+ * 기능을 구현할 때 필요한 값을 추가한다. 이미 기록된 값은 이름을 바꾸거나 삭제하지 않는다.
+ */
+public enum AuditObjectType {
+
+	SESSION,
+	USER,
+	SETTING,
+	ASSET,
+	ENDPOINT,
+	EXPOSURE,
+	PRODUCT,
+	PRODUCT_ALIAS,
+	INSTALLATION,
+	OS_OVERRIDE,
+	INSTALLATION_OVERRIDE,
+	RECONCILIATION,
+	SCAN_JOB,
+	SCHEDULE,
+	DETECTION_RULE,
+	RULE_VERSION,
+	RULE_SET,
+	SECURITY_ISSUE,
+	ASSESSMENT,
+	IMPORT_BATCH,
+	EXPORT,
+	AUDIT_LOG,
+	API;
+}
