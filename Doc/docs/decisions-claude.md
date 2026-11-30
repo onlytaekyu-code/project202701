@@ -164,8 +164,31 @@
 - 롤백: web `application.properties`를 이전 버전으로 복원, db-migration의 `spring.flyway.schemas`/`create-schemas` 제거. DB 객체는 명세서의 정리 절차(관리자 수행)로 제거
 - 결정자: 박소명
 
+## D-011 DEV-01 DB 물리설계 기본 방침
+
+- 날짜: 2026-11-30
+- 상태: 결정
+- 관련: DEV-01 WP-01-01/02, 기획안 v0.4 §7·§12.2·§13, 설계서 v1.4 §5·§6, T-01, T-19, T-28, T-32, T-34
+- 충돌 내용: 기획안 v0.4 §7은 논리 테이블과 원칙(UUID, `timestamptz`, 체크 제약/참조 코드, 원본 불변, 역할별 권한)만 정하고 물리 구현 방식은 정하지 않는다. DB 명세(D-008) 9절의 migration 예시 `V1__...`와 기획안 §7의 `V001~` 표기가 다르다. 기획안 §12.2의 `docs/data-dictionary.md`는 저장소에 `docs/` 폴더가 없어 위치가 정해지지 않았다.
+- 결정:
+  1. 기본 키 UUID는 DB 기본값 `uuidv7()`(PostgreSQL 18 내장)로 생성한다.
+  2. 업무 상태·코드 값은 `text` 컬럼 + CHECK 제약으로 저장한다(기획안 §7). PostgreSQL enum 타입은 사용하지 않는다. 허용 값은 D-012에서 정한다.
+  3. migration 파일 이름은 `V001__설명.sql` 형식(기획안 §7)으로 하고 테이블 그룹별로 나눈다. 적용된 파일은 수정하지 않는다.
+  4. 원본·완료 작업·감사 로그 보호와 수집기의 보정 변경 금지는 역할별 테이블·컬럼 단위 GRANT와 보호 트리거로 구현한다.
+  5. 초기 데이터는 역할 4개(VIEWER, OPERATOR, ADMIN, AUDITOR)만 넣는다. 개발 계정은 비밀번호 해시 방식이 정해지는 DEV-02에서, 제품 초기 데이터는 승인된 목록을 받은 뒤 넣는다.
+  6. 데이터 사전·ERD는 `Doc/DB/` 아래에 둔다.
+  7. 정합성 projection은 DEV-01에서 테이블·제약만 만들고 계산 로직은 DEV-06에서 Java 서비스로 구현한다.
+  8. 작업 브랜치는 `sm`을 사용한다. 커밋은 개발자가 수행한다.
+- 영향 범위: `db-migration/src/main/resources/db/migration/`, `common`, `persistence`, `web` 공통 오류 처리, `Doc/DB/`
+- 검증: 개발자 수행 예정(NOT_RUN). 빈 DB 순차 적용·재실행(T-32), 역할별 권한 거부(T-28), 제약(T-01, T-19). `uuidv7()` 사용 가능 여부는 대상 서버에서 `SELECT uuidv7();`로 확인
+- 롤백: 적용 전이면 migration 파일 삭제. 적용 후에는 개발 DB를 DB 명세 6절 정리 절차로 재구성(개발 DB 한정, 관리자 수행)
+- 결정자: 박소명
+
 ---
 
 ## 미결정 항목
 
-(현재 없음)
+| ID | 내용 | 상태 |
+|---|---|---|
+| D-012 | DEV-01 업무 코드(enum) 허용 값. 설계 문서에 값이 없는 항목은 Claude 초안 제시 후 승인 | 초안 검토 중 (2026-11-30) |
+| D-013 | `spring-boot-starter-validation`(Jakarta Validation) 추가 여부. 400 `fieldErrors` 입력 검증 방식 | 설명 후 승인 대기 (2026-11-30) |
