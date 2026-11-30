@@ -35,3 +35,4 @@ AI: Context7·문서·소스/diff·허용된 정적 언어 분석 적극 활용.
 
 Git 커밋은 개발자 수동 전용(DEVELOPER_ONLY). AI는 커밋 메시지 작성·제안, 스테이징, commit/amend/revert, push/merge 및 커밋 생성 API·자동화·승인 요청에 관여하지 않는다. 그 외 개발 보조 기능은 기존 권한 및 정책 내 적극 활용. 커밋 없이 구현 인계.
 
+
