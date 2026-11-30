@@ -1,3 +1,23 @@
 ﻿claude.ai claude docs
 db-dev
 context7
+=========================================
+MCP 통합 추천 목록
+우선순위	MCP			상태		활용 목적
+3	Playwright		추가 필수		화면 구현 및 사용자 기능 테스트
+4	Chrome DevTools		추가 필수		화면 오류, 렌더링, 네트워크, 성능 개선
+5	GitHub			추가 권장		소스 관리, 변경 이력, 코드 리뷰
+
+=======================
+Claude Code 플러그인 추천
+MCP 외에도 다음 Claude Code 공식 플러그인을 권장합니다.
+플러그인		활용 목적				추천도
+jdtls-lsp		Java 코드 분석, 타입 오류, 참조 추적	★★★★★
+frontend-design	UI/UX 디자인 완성도 향상		★★★★★
+feature-dev	기능 설계부터 구현까지 체계적 개발	★★★★★
+code-simplifier	코드 복잡도 감소 및 유지보수성 개선	★★★★★
+security-guidance	코드 작성·수정 시 보안 주의사항 안내	★★★★★
+hookify	개발 규칙 자동화 및 위반 방지		★★★★☆
+code-review	일반 코드 품질 및 로직 검토		★★★★☆
+typescript-lsp	TypeScript/JavaScript 코드 분석	★★★★☆
+claude-code-setup	프로젝트에 적합한 개발 자동화 구성	★★★★☆
