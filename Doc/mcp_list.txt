@@ -1,14 +1,16 @@
+
 ﻿=========================================
 MCP 통합 목록
 우선순위	MCP			상태		활용 목적
 1	claude.ai claude doc			claude.ai에서 만드는 문서를 claude code에서도 다루게 해줌
 2	db-dev					데이터 베이스 연결
 3	context7					라이브러리 최신 문서를 가져오는 MCP	
-3	Playwright		추가 필수		화면 구현 및 사용자 기능 테스트
-4	Chrome DevTools		추가 필수		화면 오류, 렌더링, 네트워크, 성능 개선
-5	GitHub			추가 권장		소스 관리, 변경 이력, 코드 리뷰
+4	Playwright		추가 필수		화면 구현 및 사용자 기능 테스트
+5	Chrome DevTools		추가 필수		화면 오류, 렌더링, 네트워크, 성능 개선
+6	GitHub			추가 권장		소스 관리, 변경 이력, 코드 리뷰
 
 =======================
+
 Claude Code 플러그인 목록
 
 우선순위		플러그인			활용 목적				
@@ -21,3 +23,4 @@ Claude Code 플러그인 목록
 7		code-review		일반 코드 품질 및 로직 검토		
 8		typescript-lsp		TypeScript/JavaScript 코드 분석	
 9		claude-code-setup		프로젝트에 적합한 개발 자동화 구성
+
