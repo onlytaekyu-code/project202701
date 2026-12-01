@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  app_settings 조회. 키 목록은 서버 코드의 고정 값이며 <foreach>로 하나씩 바인딩한다(CLAUDE.md §8.1).
+  값은 jsonb를 text로 읽고 해석·범위 검증은 호출 측에서 한다.
+-->
+<mapper namespace="com.security.persistence.setting.AppSettingMapper">
+
+	<select id="selectValues" resultType="com.security.persistence.setting.AppSettingValue">
+		SELECT setting_key, value_json::text AS value_json
+		FROM app.app_settings
+		WHERE setting_key IN
+		<foreach collection="keys" item="key" open="(" separator="," close=")">#{key}</foreach>
+	</select>
+
+</mapper>

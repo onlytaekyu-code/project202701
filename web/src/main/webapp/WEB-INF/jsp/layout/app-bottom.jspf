@@ -1,0 +1,14 @@
+<%@ page pageEncoding="UTF-8" %>
+<%--
+  로그인 후 화면의 공통 하단: 본문 종료, 상태 알림 영역(aria-live), 공통 스크립트와 페이지 스크립트.
+  페이지 스크립트는 포함 전에 c:set var="pageScript" value="/js/pages/..."로 지정한다(같은 출처 ES module만).
+--%>
+	</main>
+</div>
+<div id="app-status" class="visually-hidden" role="status" aria-live="polite"></div>
+<div id="app-toast-region" class="toast-region" aria-live="polite"></div>
+<script type="module" src="<c:url value='/js/app.js'/>"></script>
+<c:if test="${not empty pageScript}">
+<script type="module" src="<c:url value='${pageScript}'/>"></script>
+</c:if>
+</body>

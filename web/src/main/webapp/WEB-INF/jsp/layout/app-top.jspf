@@ -1,0 +1,54 @@
+<%@ page pageEncoding="UTF-8" %>
+<%--
+  로그인 후 화면의 공통 상단: 헤더(시스템명, 실행 환경, 데이터 모드, 사용자, 로그아웃), 좌측 메뉴, 본문 시작.
+  필요한 값: layout(LayoutModelAdvice), pageTitle(컨트롤러). 페이지 끝에서 app-bottom.jspf를 포함한다.
+  모든 출력은 c:out 또는 c:url로 이스케이프한다. 메뉴 표시는 접근 제어가 아니다(서버가 경로별로 검사).
+  첫 줄의 pageEncoding 선언은 지우지 않는다. 포함(include)되는 파일은 포함하는 JSP와 별도로 인코딩을 판단하므로
+  선언이 없으면 한글이 깨진다(layout 아래 .jspf 공통).
+--%>
+<body class="app">
+<a class="skip-link" href="#main-content">본문으로 건너뛰기</a>
+<header class="app-header">
+	<a class="app-header__brand" href="<c:url value='/'/>">Project202701</a>
+	<div class="app-header__context">
+		<span class="badge badge--neutral"><c:out value="${layout.environmentLabel}"/></span>
+		<span class="badge badge--mode-<c:out value='${layout.dataModeCode}'/>"><c:out value="${layout.dataModeLabel}"/></span>
+	</div>
+	<div class="app-header__user">
+		<span class="app-header__user-name"><c:out value="${layout.userDisplayName}"/></span>
+		<span class="app-header__user-meta"><c:out value="${layout.userLoginId}"/> · <c:out value="${layout.userRoleLabels}"/></span>
+		<form class="app-header__logout" method="post" action="<c:url value='/logout'/>">
+			<input type="hidden" name="<c:out value='${_csrf.parameterName}'/>" value="<c:out value='${_csrf.token}'/>">
+			<button type="submit" class="button button--secondary button--small">로그아웃</button>
+		</form>
+	</div>
+</header>
+<div class="app-body">
+	<nav class="app-nav" aria-label="주 메뉴">
+		<c:forEach var="group" items="${layout.navGroups}">
+			<c:if test="${not empty group.label}">
+				<p class="app-nav__group"><c:out value="${group.label}"/></p>
+			</c:if>
+			<ul class="app-nav__list">
+				<c:forEach var="link" items="${group.links}">
+					<li>
+						<c:choose>
+							<c:when test="${link.available and link.active}">
+								<a class="app-nav__link is-active" href="<c:url value='${link.path}'/>" aria-current="page"><c:out value="${link.label}"/></a>
+							</c:when>
+							<c:when test="${link.available}">
+								<a class="app-nav__link" href="<c:url value='${link.path}'/>"><c:out value="${link.label}"/></a>
+							</c:when>
+							<c:otherwise>
+								<span class="app-nav__link is-disabled" aria-disabled="true"><c:out value="${link.label}"/><span class="app-nav__note">준비 중</span></span>
+							</c:otherwise>
+						</c:choose>
+					</li>
+				</c:forEach>
+			</ul>
+		</c:forEach>
+	</nav>
+	<main id="main-content" class="app-main" tabindex="-1">
+		<div class="page-header">
+			<h1 class="page-title"><c:out value="${pageTitle}"/></h1>
+		</div>

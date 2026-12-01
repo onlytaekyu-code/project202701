@@ -134,6 +134,19 @@ API 컨트롤러는 DEV-02부터 생긴다. 지금은 컨트롤러 밖 오류 �
 | 2026-11-30 | 박소명 | D, E | 전 항목 통과 | |
 | | | | | |
 
+## H. 도구 사용 기록 (CLAUDE.md §13.4)
+
+- 2026-12-01 Claude Code 세션 기록(2026-11-30)을 근거로 사후 정리했다. 도구 결과는 실행 시험이 아니며 권한·오류 계약 결과는 A~E절의 개발자 보고가 근거다.
+
+| 도구 | 상태 | 사용 내용·근거 | 반영 파일 |
+|---|---|---|---|
+| Context7 | USED | PostgreSQL 문서: 컬럼 단위 GRANT, `FOR SHARE`·트리거 실행에 필요한 권한, `SECURITY DEFINER` 함수의 `search_path` 고정, `ALTER DEFAULT PRIVILEGES`. MyBatis·mybatis-spring-boot 문서: `BaseTypeHandler`, `type-handlers-package`, `default-statement-timeout`, record 파라미터. Spring Boot 4.0 문서: 사용자 정의 `ErrorController`, `spring.web.error.*` 키 변경, Jackson 3 `fail-on-unknown-properties`, MDC 로그 패턴, `FilterRegistrationBean`. Spring Framework 문서: `HandlerMethodValidationException` | `V008`, `V009`, `JsonbTypeHandler`, `PersistenceConfiguration`, `AppErrorController`, `ApiExceptionHandler`, `TraceIdFilter`, `WebSupportConfiguration`, web `application.properties` |
+| security-guidance | USED | 턴 종료 시 자동 검토 훅이 실행됐다(세션 기록). §8~9 방어(`#{}` 바인딩, 컬럼 단위 권한, 오류 상세 비노출, 서버 생성 traceId, 계약 외 필드 거부)는 코드에 직접 반영했다. 개별 지적 내역은 따로 보존하지 않았다. 경고가 없다는 것은 취약점이 없다는 뜻이 아니며, 별도 점검은 DEFERRED | 위 반영 파일과 같음 |
+| code-review | USED (feature-dev:code-reviewer 하위 에이전트) | WP-01-02 변경 전체 독립 검토, 지적 반영 | common·persistence·web 변경 파일, `V008` |
+| jdtls-lsp | FALLBACK | LSP 호출 기록 없음. 타입·import·호출부는 소스 직접 읽기와 검색으로 대조 | — |
+| db-dev 자료 | DEVELOPER_ONLY | AI DB 접속 없음. GRANT·권한 거부 결과는 개발자 보고(C·D절)로 대조 | — |
+| GitHub | UNAVAILABLE → FALLBACK | 플러그인 토큰 미설정. 로컬 git 읽기로 대체 | — |
+
 ## 변경 이력
 
 | 날짜 | 내용 |
@@ -143,5 +156,6 @@ API 컨트롤러는 DEV-02부터 생긴다. 지금은 컨트롤러 밖 오류 �
 | 2026-11-30 | B6 기대 결과 정정(정상 요청은 로그를 남기지 않아 `[]`만 보이는 것이 정상), E5는 DEV-02 이후로 보류 |
 | 2026-11-30 | D 확인 중 함수 search_path 결함 발견(관리자 계정에서 트리거가 42P01) → V009 추가, B1·B2 기대 결과 갱신 |
 | 2026-11-30 | A~E 통과(개발자 보고), 상태 VERIFIED |
+| 2026-12-01 | H절 도구 사용 기록 추가 |
 
 

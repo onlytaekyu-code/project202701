@@ -63,8 +63,36 @@
 | 2026-11-27 | 박소명 | 전 범위 | 전 항목 통과 | |
 | | | | | |
 
+## G. 도구 사용 기록 (CLAUDE.md §13.4)
+
+- 작업 지시서 v1.6(2026-11-30)보다 DEV-00(2026-11-26~27)이 먼저 끝나 당시에는 기록하지 않았다. 2026-12-01 Claude Code 세션 기록을 근거로 사후 정리했다.
+- 플러그인(jdtls-lsp, code-review, claude-code-setup, hookify 등)은 2026-11-30에 설치되어 DEV-00 시점에는 쓸 수 없었다.
+- 도구 결과는 실행 시험이 아니다. 빌드·기동·DB 결과는 위 A~D절의 개발자 보고가 근거다.
+
+### WP-00-01 개발 골격 및 의존성 고정
+
+| 도구 | 상태 | 사용 내용·근거 | 반영 파일 |
+|---|---|---|---|
+| 공식 문서 조회 (web-fetch) | USED | Maven Central `apache-maven` 배포 목록으로 3.9.x 최신 배포판 확인(D-007), maven.apache.org `banDynamicVersions` 규칙 문서 확인(D-010) | `.mvn/wrapper/maven-wrapper.properties`, 루트 `pom.xml` |
+| Context7 | USED | OWASP Dependency-Check·OSV-Scanner 사용법 조회. SBOM·취약점 점검 방법 검토용이며 실행하지 않았고, 이후 DEV-00 범위에서 제외했다 | 없음 |
+| jdtls-lsp | UNAVAILABLE → FALLBACK | 당시 미설치. POM·소스를 직접 읽어 모듈 좌표·parent·의존성 대조 | — |
+| claude-code-setup | UNAVAILABLE | 당시 미설치 | — |
+| hookify | UNAVAILABLE | 당시 미설치. 2026-11-30부터 빌드·테스트·기동 명령 차단 규칙이 이 범위를 보호한다(WP-01-01 체크리스트 G절) | — |
+| GitHub | FALLBACK | 로컬 `git status`·`diff`·`log` 읽기로 대체 | — |
+
+### WP-00-02 WAR/JSP·DB 설정 구현 및 인계
+
+| 도구 | 상태 | 사용 내용·근거 | 반영 파일 |
+|---|---|---|---|
+| Context7 | USED | Spring Framework 7.0.5·Spring Boot 4.1.0 문서로 `@Controller` 요청 매핑 확인(적용 버전은 7.0.11·4.0.10, 기본 애너테이션만 사용). Spring Boot 4.0 문서로 JSP view resolver·WAR 제한, `spring.flyway.schemas`·`create-schemas` 확인 | `HomeController`, web·db-migration `application.properties` |
+| jdtls-lsp | UNAVAILABLE → FALLBACK | 당시 미설치. 소스 직접 대조 | — |
+| code-review | UNAVAILABLE → FALLBACK | 당시 미설치. 변경 diff 직접 검토 | — |
+| db-dev | DEVELOPER_ONLY | AI는 DB에 접속하지 않았다. DB 버전·초기 구성·migration 결과는 개발자 보고(C·D절) | — |
+| Playwright / Chrome DevTools | DEVELOPER_ONLY | WAR 기동·JSP 렌더링은 개발자 확인(D2) | — |
+
 ## 변경 이력
 
 | 날짜 | 내용 |
 |---|---|
 | 2026-11-30 | 최초 작성. 2026-11-27 DEV-00 확인 기록(`dependency-lock.md` 5절, D-005~D-010)을 체크리스트 형식으로 옮김 |
+| 2026-12-01 | G절 도구 사용 기록 추가(세션 기록 근거 사후 정리) |

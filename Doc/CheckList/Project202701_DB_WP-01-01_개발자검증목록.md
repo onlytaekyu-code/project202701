@@ -3,7 +3,7 @@
 - 작성일: 2026-11-30
 - 작성: Claude Code
 - 대상: DEV-01 WP-01-01 DB 물리설계 및 불변 데이터 (migration `V001`~`V007`)
-- 관련: 결정 D-011, D-012, D-013, D-015, D-016 (`Doc/docs/decisions-claude.md`), `Project202701_DB_데이터사전.md`, `Project202701_DB_ERD.md`, `Project202701_DB_환경_및_계정_명세.md`
+- 관련: 결정 D-011, D-012, D-013, D-015, D-016, D-018 (`Doc/docs/decisions-claude.md`), `Project202701_DB_데이터사전.md`, `Project202701_DB_ERD.md`, `Project202701_DB_환경_및_계정_명세.md`
 - 관련 시험: T-01, T-11, T-13, T-14, T-16, T-19, T-21, T-29, T-31, T-32, T-34 (DB 제약 범위)
 
 ## 현재 상태
@@ -100,6 +100,8 @@
 | T-28 역할별 권한(웹 계정으로 원본·종료 작업 변경 거부, 수집기 계정 보정 변경 거부) | WP-01-02 V008 적용 후 |
 | T-32 백업·복구 후 원본/보정/작업 정합성 | 데이터가 쌓인 뒤(DEV-03 이후), DEV-09 |
 | T-01, T-19 등 화면·API까지 연결된 업무 흐름 | DEV-02, DEV-06 |
+| 업무 테이블 Mapper (작업 지시서 산출물 "Mapper") | 해당 테이블을 쓰는 기능 WP에서 작성 (D-018, 테이블별 작성 WP 표 참조). WP-01-01은 Mapper 공통 기반까지 |
+| 제품 초기 데이터 (작업 지시서 산출물 "승인된 제품 초기 데이터") | 승인된 제품 목록을 받은 뒤 새 migration으로 추가 (D-011-5). 현재 초기 데이터는 역할 4개뿐 |
 | 별도 취약점 점검 | DEFERRED |
 
 ## F. 결과 기록
@@ -110,6 +112,20 @@
 | 2026-11-30 | 박소명 | D | 전 항목 통과 | WP-01-02 점검 중 결함 발견으로 재점검 실행 |
 | | | | | |
 
+## G. 도구 사용 기록 (CLAUDE.md §13.4)
+
+- 2026-12-01 Claude Code 세션 기록(2026-11-30)을 근거로 사후 정리했다. 도구 결과는 실행 시험이 아니며 DB 결과는 A~D절의 개발자 보고가 근거다.
+
+| 도구 | 상태 | 사용 내용·근거 | 반영 파일 |
+|---|---|---|---|
+| Context7 | USED | PostgreSQL 문서: `uuidv7()` 기본값. Flyway 문서: PostgreSQL migration 트랜잭션 처리. MyBatis 3 문서: UUID·`OffsetDateTime` 타입 매핑 | `V001`~`V007`, `UuidTypeHandler` |
+| code-review | USED (feature-dev:code-reviewer 하위 에이전트) | 적용 전 V001~V007 독립 검토. 지적 7건 반영 | `V001`~`V007` |
+| jdtls-lsp | FALLBACK | 2026-11-30 설치됐으나 LSP 호출 기록 없음. Java 타입·import·호출부는 소스 직접 읽기와 검색으로 대조 | — |
+| db-dev 자료 | DEVELOPER_ONLY | db-dev MCP는 쓰지 않았다(AI DB 접속 금지). 제약·권한 결과는 개발자 보고(A~D절)로 대조 | — |
+| Playwright | USED (문서 확인 한정) | ERD 문서의 Mermaid 다이어그램 표시를 로컬 임시 HTML로 확인. 제품 앱·DB 접속이 아니다 | `Doc/DB/Project202701_DB_ERD.md` |
+| hookify | USED | 보호 규칙 5개 설정: Maven test·package 등과 앱 기동·`psql` 차단, 테스트 소스 작성 차단, MyBatis `${` 차단, Flyway clean·검증 해제 차단, 적용된 migration 수정 경고 | `.claude/hookify.*.local.md` (개발 PC 로컬, Git 제외) |
+| GitHub | UNAVAILABLE → FALLBACK | 플러그인 토큰 미설정. 로컬 git 읽기로 대체 | — |
+
 ## 변경 이력
 
 | 날짜 | 내용 |
@@ -118,3 +134,4 @@
 | 2026-11-30 | A·B·C·D 결과 기록 (개발자 보고: 전 항목 통과) |
 | 2026-11-30 | (WP-01-02) D 확인 중 결함 발견: 트리거 함수가 search_path에 의존해 관리자 계정에서 42P01. V009로 수정(V001~V007은 수정하지 않음) |
 | 2026-11-30 | D 통과(개발자 보고), 상태 VERIFIED |
+| 2026-12-01 | E절에 업무 Mapper(D-018)·제품 초기 데이터(D-011-5) 처리 추가, G절 도구 사용 기록 추가 |

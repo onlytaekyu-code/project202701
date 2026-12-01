@@ -44,7 +44,8 @@
 | `org.apache.tomcat.embed:tomcat-embed-jasper` | 11.0.27 | Boot BOM (`tomcat.version`) | compile | web | Apache-2.0 |
 | `jakarta.servlet.jsp.jstl:jakarta.servlet.jsp.jstl-api` | 3.0.2 | Boot BOM | compile | web | EPL-2.0 / GPL-2.0 with Classpath Exception |
 | `org.glassfish.web:jakarta.servlet.jsp.jstl` | 3.0.1 | Boot BOM (`glassfish-jstl.version`) | compile | web | EPL-2.0 / GPL-2.0 with Classpath Exception |
-| `org.springframework.boot:spring-boot-starter-validation` | 4.0.10 | Boot BOM | compile | web | Apache-2.0 (D-013, 2026-11-30 추가. 전이: Hibernate Validator 9.0.3.Final, `jakarta.validation-api` 3.1.1, `jboss-logging` 3.6.3.Final, `classmate` 1.7.3 — BOM 관리 버전, 개발자 `dependency:tree`·라이선스 확인 필요) |
+| `org.springframework.boot:spring-boot-starter-validation` | 4.0.10 | Boot BOM | compile | web | Apache-2.0 (D-013, 2026-11-30 추가. 전이 의존성은 4.2절, 해석 확인 2026-12-01, 4.6절) |
+| `org.springframework.boot:spring-boot-starter-security` | 4.0.10 | Boot BOM (Spring Security `spring-security.version` 7.0.9) | compile | web | Apache-2.0 (D-019, 2026-12-01 추가. 전이 의존성은 4.2절, 해석 확인 2026-12-01, 4.7절) |
 | `org.mybatis.spring.boot:mybatis-spring-boot-starter` | 4.0.1 | 루트 `mybatis-spring-boot.version` | compile | persistence (→ web, collector 전이) | Apache-2.0 (부모 POM 기준, 개발자 확인 필요) |
 | `org.springframework.boot:spring-boot-starter-flyway` | 4.0.10 | Boot BOM | compile | db-migration | Apache-2.0 |
 | `org.flywaydb:flyway-database-postgresql` | 11.14.1 | Boot BOM (`flyway.version`) | compile | db-migration | Apache-2.0 (flyway-parent) |
@@ -86,6 +87,13 @@
 | Jackson 3 (`tools.jackson.core:jackson-databind`, `jackson-core`) | 3.1.8 | `spring-boot-starter-jackson` | Apache-2.0 |
 | `com.fasterxml.jackson.core:jackson-annotations` | 2.21 | Jackson 3 (애너테이션은 2.x 좌표 공유) | Apache-2.0 |
 | Spring Web (`spring-web`, `spring-webmvc`), Boot web (`-web-server`, `-tomcat`, `-servlet`, `-webmvc`, `-http-converter`, `-jackson`) | 7.0.11 / 4.0.10 | `spring-boot-starter-webmvc` | Apache-2.0 |
+| `org.springframework.boot:spring-boot-validation` | 4.0.10 | `spring-boot-starter-validation` (D-013) | Apache-2.0 |
+| `org.hibernate.validator:hibernate-validator` | 9.0.3.Final | `spring-boot-validation` | Apache-2.0 |
+| `jakarta.validation:jakarta.validation-api` | 3.1.1 | `hibernate-validator` | Apache-2.0 |
+| `org.jboss.logging:jboss-logging` | 3.6.3.Final | `hibernate-validator` | Apache-2.0 |
+| `com.fasterxml:classmate` | 1.7.3 | `hibernate-validator` | Apache-2.0 |
+| `org.springframework.boot:spring-boot-security` | 4.0.10 | `spring-boot-starter-security` (D-019) | Apache-2.0 |
+| Spring Security (`spring-security-config`, `-core`, `-crypto`, `-web`) | 7.0.9 | `spring-boot-security` | Apache-2.0 |
 
 ### 4.3 db-migration 전용
 
@@ -116,6 +124,21 @@
 - 외부 Tomcat 배포 시 확인 사항: web WAR에는 내장 Tomcat(`tomcat-embed-*`)과 `jakarta.servlet-api`가 `compile` scope로 들어간다. 내장 Tomcat 실행(`java -jar`)에는 문제가 없다. 외부 Tomcat 배포가 필요해지면 scope 조정(`provided`)을 별도 변경 요청으로 검토한다(CLAUDE.md §3.2).
 - 루트 POM의 `<name/>`이 비어 있어 Reactor Summary에 루트 이름이 공란으로 표시된다. 빌드에는 영향이 없다.
 
+### 4.6 대조 결과 (2026-12-01, validation 추가 후)
+
+- 근거: 개발자가 제공한 전 모듈 `dependency:tree` 출력(2026-12-01, Maven 3.9.16 명령행, maven-dependency-plugin 3.9.0). Reactor 6개 SUCCESS. 출력 파일은 대조 후 삭제했다.
+- 출력에 나온 모든 아티팩트의 해석 버전이 이 문서의 기록과 일치한다. 2026-11-27 대비 바뀐 것은 web의 validation 계열 추가(4.2절 5건)뿐이다.
+- validation 계열은 web에만 있다. common·persistence·db-migration·collector에는 없다(D-013 "collector에 전파하지 않음" 충족).
+- 4.5절의 나머지 판단(SNAPSHOT은 내부 모듈뿐, Flyway는 db-migration에만, JDBC 드라이버 runtime, 테스트 라이브러리는 web test scope)은 그대로 유지된다.
+- validation 계열 5건의 라이선스는 로컬 저장소 POM 원문의 `<licenses>`로 확인했다(모두 Apache License 2.0).
+
+### 4.7 대조 결과 (2026-12-01, Spring Security 추가 후)
+
+- 근거: 개발자가 제공한 전 모듈 `dependency:tree` 출력(2026-12-01, Maven 3.9.16 명령행, maven-dependency-plugin 3.9.0). Reactor 6개 SUCCESS. 출력 파일은 대조 후 삭제했다.
+- 새로 들어온 아티팩트는 `spring-boot-starter-security`, `spring-boot-security` 4.0.10과 Spring Security 4종 7.0.9뿐이다(4.2절). 그 밖의 해석 버전은 4.6절과 같다.
+- Spring Security 계열은 web에만 있다. common·persistence·db-migration·collector에는 없다(D-019).
+- 라이선스는 로컬 저장소 POM 원문의 `<licenses>`로 확인했다(6건 모두 Apache License 2.0).
+
 ## 5. 개발자 확인 결과
 
 체크리스트 형식 정리본: `Doc/CheckList/Project202701_DEV-00_개발자검증목록.md`
@@ -129,6 +152,8 @@
 | WAR 기동·JSP 렌더링 (`WEB_DB_*`, `p27_web`) | 성공 (2026-11-27 개발자 보고) |
 | `help:effective-pom` | 성공 (2026-11-27 개발자 보고, Eclipse m2e) |
 | `dependency:tree` (전 모듈) | 성공 (2026-11-27 개발자 제공 출력). 전 모듈을 4절과 대조, 차이 없음 (4.5절) |
+| `dependency:tree` (전 모듈, validation 추가 후) | 성공 (2026-12-01 개발자 제공 출력). 기록과 일치, validation 계열은 web에만 있음 (4.6절) |
+| `dependency:tree` (전 모듈, Spring Security 추가 후) | 성공 (2026-12-01 개발자 제공 출력). Spring Security 7.0.9 계열은 web에만 있음 (4.7절) |
 | DB 서버 버전 | 확인 (2026-11-27 개발자 보고). PostgreSQL 18, 설계 기준과 일치 |
 | SBOM 생성 | DEV-00 범위 제외 |
 | 알려진 취약점 점검 | DEV-00 범위 제외 |
@@ -140,7 +165,6 @@
 
 | 라이브러리 | 목적 | 필요 시점 |
 |---|---|---|
-| Spring Security | 인증·권한·CSRF | DEV-02 |
 | Apache POI | xlsx 읽기·쓰기 | DEV-02 / DEV-06 |
 | Apache MINA SSHD | Linux/Unix SSH 수집 | DEV-04 / DEV-05 |
 | MetricsHub WinRM Java | Windows 수집 | DEV-05 |
@@ -154,3 +178,6 @@
 | 2026-11-27 | Enforcer `banDynamicVersions` 내부 모듈 제외. 개발자 확인 결과(5절) 반영, 전 모듈 `dependency:tree` 대조로 4절 재작성 | D-010, D-008 |
 | 2026-11-30 | web에 `spring-boot-starter-validation` 추가(3절), 6절 승인 대기 목록에서 제거. 해석 결과·라이선스는 개발자 `dependency:tree`로 확인 예정 | D-013 |
 | 2026-11-30 | 5절에 DEV-00 체크리스트 경로 추가 | — |
+| 2026-12-01 | validation 추가 후 전 모듈 `dependency:tree` 대조(4.6절), 전이 의존성 4.2절 추가, 라이선스 확인, 5절 결과 추가 | D-013 |
+| 2026-12-01 | web에 `spring-boot-starter-security` 추가(3절), 6절 승인 대기 목록에서 제거. 해석 결과·라이선스는 개발자 `dependency:tree`로 확인 예정 | D-019 |
+| 2026-12-01 | Spring Security 추가 후 전 모듈 `dependency:tree` 대조(4.7절), 전이 의존성 4.2절 추가, 라이선스 확인, 5절 결과 추가 | D-019 |

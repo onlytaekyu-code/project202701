@@ -63,6 +63,8 @@ project202701/                  루트 집계/부모 POM (com.security:project20
 - 구성 절차, 확인 SQL, 실행 단위별 접속 방법과 문제 해결: [`Doc/DB/Project202701_DB_환경_및_계정_명세.md`](Doc/DB/Project202701_DB_환경_및_계정_명세.md)
 - 환경변수가 비어 있으면 해당 실행 단위는 기동에 실패한다(기본값 없음).
 - web 기본 포트: 8808
+- web 화면 헤더 표시(선택): `WEB_DISPLAY_ENVIRONMENT`(DEV·TEST·PROD, 기본 DEV), `WEB_DATA_MODE`(MOCK·REAL). 데이터 모드는 연결한 DB의 데이터 종류에 맞게 지정하며, 지정하지 않으면 "모드 미설정"으로 표시된다.
+- 세션 유휴 만료, 쿠키 Secure, 로그인 실패 잠금, 로그인 요청 제한은 `app_settings` 값으로 동작하며 값이 없으면 개발 기본값을 쓴다(D-022). 시스템 설정 화면(UI-20)에서 바꾼다.
 
 ## 빌드 및 실행 (개발자 수행)
 
@@ -85,10 +87,14 @@ psql -h <host> -p 5432 -U postgres -d postgres -f Doc/DB/sql/00_bootstrap.sql
 # 1) DB migration (빈 DB에 순차 적용 후 종료, MIGRATION_DB_* 필요)
 java -jar db-migration/target/project202701-db-migration-0.0.1-SNAPSHOT.jar
 
-# 2) 웹 기동 후 http://localhost:8808/ 에서 JSP 렌더링 확인
+# 2) 기본 관리자 계정 1회 (Doc/DB 명세 4.4절)
+#    Doc/DB/sql/01_admin_user.sql에 비밀번호를 적고 pgAdmin 등에서 실행(system, admin 두 계정, ADMIN)
+#    비밀번호를 적은 파일은 저장·커밋하지 않는다
+
+# 3) 웹 기동 후 http://localhost:8808/login 에서 로그인
 java -jar web/target/project202701-web-0.0.1-SNAPSHOT.war
 
-# 3) 수집기 (DEV-03 이전에는 실행 골격만 존재)
+# 4) 수집기 (DEV-03 이전에는 실행 골격만 존재)
 java -jar collector/target/project202701-collector-0.0.1-SNAPSHOT.jar
 ```
 
