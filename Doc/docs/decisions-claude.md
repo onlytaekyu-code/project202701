@@ -227,8 +227,8 @@
   - 안전한 사용: 제약 메시지에 사용자 입력값(`${validatedValue}`)과 EL 식을 넣지 않고 고정 메시지 코드만 사용한다. 커스텀 검증기에서 사용자 입력으로 메시지 템플릿을 만들지 않는다.
   - 업무 규칙 검증(revision, 권한, 상태 전이, OS군·프로토콜 호환)과 SQL 바인딩은 Service/Mapper에서 별도로 유지한다. Validation은 이를 대체하지 않는다.
 - 영향 범위: `web/pom.xml`, `Doc/docs/dependency-lock.md` 3·6·7절. `CLAUDE.md`/`AGENTS.md` §3.2 직접 의존성 표에는 아직 반영되지 않았다(공통 지침 수정은 별도 승인).
-- 라이선스: Apache-2.0(공개 정보 기준). 로컬 저장소에 아티팩트가 없어 POM 원문 대조 전이다.
-- 검증: 개발자 수행 예정(NOT_RUN). web `dependency:tree`로 해석 버전 확인, DEV-02 API에서 잘못된 입력이 400 `fieldErrors`로 반환되는지 확인
+- 라이선스: Apache-2.0. 2026-12-01 로컬 저장소 POM 원문으로 확인(`spring-boot-validation`, `hibernate-validator`, `jakarta.validation-api`, `jboss-logging`, `classmate` 모두 Apache License 2.0).
+- 검증: web `dependency:tree` 해석 버전 확인 완료(2026-12-01 개발자 제공 출력, Maven 3.9.16). 위 BOM 관리 버전과 일치, web에만 있고 common·persistence·collector에는 없음(`dependency-lock.md` 4.6절). 400 `fieldErrors` 반환은 DEV-02 API 구현 후 개발자 확인 예정(NOT_RUN)
 - 롤백: `web/pom.xml`에서 의존성 제거, 검증 애너테이션을 Service 수동 검증으로 대체
 - 결정자: 박소명
 
@@ -302,8 +302,240 @@
 - 롤백: 적용 전이면 V008 수정 또는 삭제. 적용 후에는 새 migration으로 GRANT/REVOKE 조정
 - 결정자: 박소명
 
+## D-018 업무 Mapper 작성 시점 (WP-01-01 산출물 범위)
+
+- 날짜: 2026-12-01
+- 상태: 결정
+- 관련: DEV-01 WP-01-01(작업지시서 v1.6 "02 변경 경로·산출물"의 Mapper), WP-01-02, CLAUDE.md §7·§8.1, D-011-5, D-017
+- 충돌 내용: 작업지시서 WP-01-01 산출물에 Mapper가 있으나 DEV-01에서는 Mapper 공통 기반과 감사 로그 Mapper(`AuditLogMapper`, WP-01-02)만 만들었다. 업무 테이블(40개) Mapper를 언제 만드는지 기록이 없었다.
+- 대안:
+  1. DEV-01에서 전 테이블 Mapper를 일괄 작성
+  2. 해당 테이블을 쓰는 기능 WP에서 Service·DTO와 함께 작성
+- 결정: 2안.
+  - WP-01-01의 Mapper 산출물은 DB 계약에 맞춘 공통 기반으로 본다: `PersistenceConfiguration`(Mapper 스캔·설정), `UuidTypeHandler`, `JsonbTypeHandler`, `LikePatterns`, 그리고 WP-01-02의 `AuditLogMapper`.
+  - 근거: 조회 조건, 정렬 allowlist, 페이지 상한, `expectedRevision` 조건, 역할별 사용 가능 컬럼(V008 컬럼 단위 GRANT)은 화면·API 계약이 정해져야 확정된다. 미리 만들면 쓰지 않는 SQL이나 GRANT 밖 컬럼을 쓰는 SQL이 남는다.
+  - 테이블 그룹별 작성 WP (작업지시서 v1.6 WP 범위 기준, 해당 WP 착수 시 조정 가능):
+
+    | 테이블 | 작성 WP |
+    |---|---|
+    | `users`, `roles`, `user_roles` | WP-02-01 (인증) |
+    | `assets`, `asset_endpoints` | WP-02-02 |
+    | `software_products`, `product_aliases` | WP-02-03 |
+    | `import_batches`, `import_rows` | WP-02-04 (공통 엑셀 엔진) |
+    | `saved_filters` | 처음 사용하는 화면 WP (`screen_code` 기준) |
+    | `workers`, `scan_jobs`, `scan_runs`, `scan_coverage` | WP-03-01 (claim·lease·fencing). 웹 조회·취소는 WP-03-03 |
+    | `evidence`, `os_observations`, `observations`, `latest_os`, `latest_installation`, `change_events`, `installations`, `exposure_evidence` | WP-03-02 (관측 저장). 조회는 WP-06-02/06-03, 수동 설치 등록은 WP-06-03/06-05 |
+    | `os_overrides`, `installation_overrides`, `override_events`, `reconciliation`, `reconciliation_events` | WP-06-01 |
+    | `security_issues`, `issue_conditions`, `issue_search_runs`, `issue_candidates` | WP-07-02/07-03 |
+    | `assessments`, `assessment_events` | WP-07-04 |
+    | `detection_rules`, `detection_rule_versions`, `rule_sets`, `rule_set_members` | WP-08-01 |
+    | `collection_schedules` | WP-08-02 |
+    | `audit_logs` 조회, `app_settings` | WP-08-04 (감사 기록은 WP-01-02에서 구현 완료. `app_settings` 보안 설정 읽기와 로그인용 `users` 조회·갱신은 WP-02-01에서 구현, D-024) |
+
+  - 업무 Mapper는 CLAUDE.md §8.1(`#{...}` 바인딩만, `${...}` 금지, 정렬은 enum과 `<choose>`, 목록 길이 상한, LIKE는 `LikePatterns`로 이스케이프)과 V008 GRANT 컬럼 범위를 따른다.
+  - 제품 초기 데이터는 이 결정과 무관하게 D-011-5대로 승인된 제품 목록을 받은 뒤 새 migration으로 넣는다.
+- 영향 범위: 문서만(코드 변경 없음). `Doc/CheckList/Project202701_DB_WP-01-01_개발자검증목록.md` E절
+- 검증: 해당 없음(작성 시점 결정). 각 기능 WP의 개발자 검증에서 Mapper 로딩(기동)과 기능을 확인한다
+- 롤백: 새 결정으로 대체 기록
+- 결정자: 박소명 (2026-12-01 사용자 승인)
+
+## D-019 Spring Security 도입
+
+- 날짜: 2026-12-01
+- 상태: 결정 (2026-12-01 사용자 승인)
+- 관련: DEV-02 WP-02-01, 기획안 v0.4 §3(인증: Spring Security, 세션 + CSRF), 설계서 v1.4 UI-00(`POST /login`, `POST /logout`), CLAUDE.md §3.3·§9.1, T-33
+- 충돌 내용: 기획안 §3에서 선정했으나 POM에 없어 CLAUDE.md §3.3 승인이 필요했다.
+- 대안:
+  1. Spring Security 도입
+  2. 서블릿 필터·인터셉터로 인증·CSRF·세션 재발급을 직접 구현
+- 결정: 1안. web 모듈에만 `org.springframework.boot:spring-boot-starter-security`(버전 Boot 부모 관리, Spring Security 7.0.9)를 추가한다.
+  - common·persistence·collector에는 두지 않는다. 수집기는 웹 인증과 무관하다.
+  - JSP의 CSRF 토큰은 요청 속성(`_csrf`)으로 출력한다. `spring-security-taglibs`는 추가하지 않는다.
+- 영향 범위: `web/pom.xml`, `Doc/docs/dependency-lock.md` 3·6·7절, WP-02-01 보안 설정·로그인 화면. `CLAUDE.md`/`AGENTS.md` §3.2 표에는 아직 반영하지 않았다(공통 지침 수정은 별도 승인).
+- 라이선스: Apache-2.0. 2026-12-01 로컬 저장소 POM 원문으로 확인(starter, `spring-boot-security`, Spring Security 4종 모두 Apache License 2.0).
+- 검증: web `dependency:tree` 해석 버전 확인 완료(2026-12-01 개발자 제공 출력, Spring Security 7.0.9, web에만 있음, `dependency-lock.md` 4.7절). T-33 로그인·권한·CSRF 정상 흐름 개발자 확인 완료(2026-12-01, WP-02-01 검증 목록 C·E·F절). 역할별 거부(E5~E7)는 UI-20 이후
+- 롤백: `web/pom.xml`에서 의존성과 보안 설정 제거(인증 기능 전체가 빠지므로 DEV-02 화면 접근 제어도 함께 되돌려야 한다)
+- 결정자: 박소명
+
+## D-020 비밀번호 해시 방식
+
+- 날짜: 2026-12-01
+- 상태: 결정 (2026-12-01 사용자 승인)
+- 관련: DEV-02 WP-02-01, 기획안 v0.4 §3("BCrypt/Argon2 계열 검증 후 선택"), V001 `users.password_hash`, CLAUDE.md §9.1
+- 대안:
+  1. BCrypt (Spring Security `BCryptPasswordEncoder`, 추가 라이브러리 없음)
+  2. Argon2 (`Argon2PasswordEncoder`, Bouncy Castle 추가 필요)
+- 결정: 1안. BCrypt, cost 12. 저장 형식은 `$2a$12$...`(60자, `ck_users_password_hash_len` 20~512 충족).
+  - BCrypt 입력 한도 72바이트를 넘는 비밀번호는 서버에서 거부한다(잘라서 해시하지 않는다).
+  - 비밀번호 정책(최소 길이·복잡도·변경 주기)은 UI-20 시스템 관리 화면에서 정한다.
+- 영향 범위: WP-02-01 인증 설정, 이후 UI-20 계정 관리
+- 검증: 개발자 확인 완료(2026-12-01, WP-02-01 검증 목록 C2·C4). BCrypt 해시로 등록한 계정의 웹 로그인 성공, 틀린 비밀번호 거부
+- 롤백: 해시 방식 변경 시 `DelegatingPasswordEncoder` 등으로 기존 해시를 읽으면서 새 방식으로 재설정(별도 결정)
+- 결정자: 박소명
+
+## D-021 기본 관리자 계정 생성
+
+- 날짜: 2026-12-01
+- 상태: 결정 (2026-12-01 사용자 지시)
+- 관련: DEV-02 WP-02-01, D-011-5(개발 계정은 DEV-02에서), D-020, D-023, UI-00
+- 충돌 내용: 계정 관리 화면은 DEV-08(UI-20)에야 생기므로 첫 로그인 계정을 만들 방법이 필요했다. migration에는 비밀번호(해시 포함)를 넣지 않는다.
+- 결정: `Doc/DB/sql/01_admin_user.sql`로 기본 관리자 계정 2개를 만든다. 개발자가 파일의 비밀번호 자리에 직접 적고 1회 실행한다.
+  - 계정: 로그인 ID `system`(표시 이름 system), `admin`(표시 이름 admin). 둘 다 ADMIN 역할(D-023에 따라 작업자·조회자 권한 포함).
+  - 해시: DB 안에서 pgcrypto `crypt(비밀번호, gen_salt('bf', 12))`로 BCrypt cost 12 해시를 만든다(D-020 형식과 같음). pgcrypto는 같은 트랜잭션에서 설치·제거한다.
+  - 계정마다 감사 로그 2건(`USER_CREATE`, `USER_ROLE_GRANT`, 행위자 `SYSTEM`)을 같은 트랜잭션으로 남긴다.
+  - 비밀번호를 적은 파일은 저장·커밋하지 않고, pgAdmin Query History의 실행 기록을 지운다.
+- 영향 범위: `Doc/DB/sql/01_admin_user.sql`, `Doc/DB/Project202701_DB_환경_및_계정_명세.md` 4.4·9·10절, README, WP-02-01 체크리스트 A4
+- 검증: 개발자 확인 완료(2026-12-01, WP-02-01 검증 목록 A4·C2). 확인 조회 2건·`hash_prefix = $2a$12$`, pgcrypto 미잔존, 두 계정 웹 로그인
+- 롤백: 계정은 UI-20에서 비활성화한다. 감사 로그는 append-only이므로 삭제하지 않는다. 개발 DB를 다시 만들 때는 명세 6절 정리 절차
+- 결정자: 박소명
+
+## D-022 세션·쿠키·로그인 잠금·요청 제한 설정
+
+- 날짜: 2026-12-01
+- 상태: 결정 (2026-12-01 사용자 지시)
+- 관련: DEV-02 WP-02-01, DEV-08 WP-08-04(UI-20 시스템 설정), D-017 남는 미결정(429), CLAUDE.md §9.1(세션·쿠키, 자원 고갈), UX-04
+- 충돌 내용: 명세에 세션 만료 시간, 로그인 실패 잠금, 429 기준이 없다. 개발 서버는 HTTP라 Secure 쿠키를 고정으로 켜면 로그인이 되지 않는다.
+- 결정:
+  1. 아래 값은 시스템 관리 화면(UI-20, WP-08-04)에서 바꾸는 설정 항목으로 한다. 저장 위치는 `app_settings`(민감정보 아님), 변경은 revision 확인과 감사(`SETTING_UPDATE`)를 거친다.
+  2. 동작 장치는 DEV-02(WP-02-01)에서 구현하고 값은 `app_settings`에서 읽는다. 값이 없으면 아래 개발 기본값을 쓴다. UI-20은 값만 바꾸면 된다.
+
+     | 설정 키(안) | 개발 기본값 | 적용 시점 |
+     |---|---|---|
+     | `security.session.idle-timeout-minutes` | 30 | 로그인 시 세션마다 적용(재기동 불필요) |
+     | `security.session.cookie-secure` | false (개발 HTTP) | 웹 기동 시 적용, 변경 후 재기동 필요 |
+     | `security.login.max-failures` | 5회 연속 실패 | 즉시 |
+     | `security.login.lock-minutes` | 15분 잠금 | 즉시 |
+     | `security.login.rate-limit-per-minute` | 같은 접속 IP에서 로그인 요청 분당 10회, 초과 시 429 | 즉시 |
+
+  3. 쿠키 HttpOnly와 SameSite=Lax는 설정 항목으로 두지 않고 항상 켠다. Secure는 사용자 지시에 따라 UI-20 설정 항목으로 둔다.
+  4. 429는 DEV-02에서 로그인 요청에만 적용한다. 다른 API의 요청 제한 대상·기준은 UI-20 구현 때 정한다(D-017 남는 미결정을 이 범위로 좁힘).
+  5. 로그인 실패 횟수와 잠금 해제 시각은 `users`에 저장해야 하므로 새 migration(V010)으로 컬럼을 추가하고 `p27_web`에 해당 컬럼 UPDATE 권한을 준다(적용된 V001·V008은 수정하지 않음). 상세는 WP-02-01 구현 시 기록한다.
+- 위험: Secure를 관리 화면에서 끌 수 있으면 HTTPS 운영 환경에서도 세션 쿠키가 평문 HTTP로 전송될 수 있다. UI-20 구현 시 관리자 권한·감사 기록과 함께 HTTPS 환경에서 끌 때 경고를 표시한다. 운영 전 설정 점검 항목으로 남긴다.
+- 개발 기본값은 성능·보안 기준 수치가 아니라 개발용 초기값이다. 운영 값은 운영 전 확정한다(기획안 v0.4 §15).
+- 영향 범위: WP-02-01 보안 설정·로그인 처리, V010(예정), WP-08-04 UI-20
+- 검증: 기본값 기준 개발자 확인 완료(2026-12-01, WP-02-01 검증 목록 D·F절): 5회 실패 후 잠금·같은 실패 문구, 분당 한도 초과 429, 유휴 만료 후 재로그인. 설정값 변경 반영은 UI-20 구현 후(NOT_RUN)
+- 롤백: 설정 행 삭제 시 기본값으로 동작. 장치 제거는 코드·V010 되돌림(V010 적용 후에는 새 migration)
+- 결정자: 박소명
+
+## D-023 역할 상하 관계
+
+- 날짜: 2026-12-01
+- 상태: 결정 (2026-12-01 사용자 승인)
+- 관련: DEV-02 WP-02-01, 설계서 v1.4 화면별 권한(UI-02 "조회/작업자", UI-16 "조회/관리자" 등), V001 `roles`, T-33
+- 결정: ADMIN ⊃ OPERATOR ⊃ VIEWER. AUDITOR는 별도로 감사 로그 조회만 가능하고 업무 화면에는 접근할 수 없다. 한 계정에 여러 역할을 주면 권한을 합친다.
+  - 서버는 화면·API마다 필요한 최소 역할을 검사한다(기본 거부). 화면 버튼 숨김은 서버 검사를 대신하지 않는다.
+- 영향 범위: WP-02-01 보안 설정(역할 계층), 이후 모든 Controller 권한 검사
+- 검증: ADMIN의 하위 역할 포함(홈 접근)은 개발자 확인 완료(2026-12-01, WP-02-01 검증 목록 C2). 조회자·감사자·역할 없는 계정의 허용·거부(E5~E7)는 UI-20 이후(NOT_RUN)
+- 롤백: 역할 계층 설정 제거 후 역할별 개별 부여로 전환(별도 결정)
+- 결정자: 박소명
+
+## D-024 WP-02-01 인증·공통 화면 구현 방침
+
+- 날짜: 2026-12-01
+- 상태: 결정 (D-019~D-023 범위 안의 세부 구현. 확인 요청 2건 2026-12-01 사용자 확인 완료)
+- 관련: DEV-02 WP-02-01, UI-00, 설계서 v1.4 §1, CLAUDE.md §9.1, T-33, T-34, UX-01~04
+- 내용:
+  1. 경로별 최소 역할: `/login`·정적 리소스 공개, `/`는 VIEWER 또는 AUDITOR, `/admin/audit/**`는 ADMIN·AUDITOR, 그 밖의 `/admin/**`는 ADMIN, 나머지 화면·API는 VIEWER 이상. 변경 기능의 OPERATOR·ADMIN 요구는 각 기능 WP의 컨트롤러·서비스에서 추가한다.
+  2. 메서드 보안(`@PreAuthorize`)은 이번에 켜지 않았다. Spring Security 7.0에서 기존 `MethodSecurityExpressionHandler.setRoleHierarchy`가 deprecated여서, 처음 필요한 WP-02-02에서 7.0 방식(`AuthorizationManagerFactory`)으로 역할 포함 관계와 함께 적용한다.
+  3. 로그인 화면 문구는 없는 계정, 비밀번호 불일치, 잠금, 비활성에 관계없이 같다. 실패 후에는 형식 검사를 통과한 로그인 ID만 다시 채우고 비밀번호는 비운다.
+  4. 감사: 로그인 성공 기록에 실패하면 세션을 폐기하고 로그인을 성립시키지 않는다. 로그인 실패·로그아웃·권한 거부의 감사 실패는 오류 로그만 남긴다(이미 거부되었거나 세션이 폐기된 뒤라 되돌릴 대상이 없음). 형식이 맞지 않는 로그인 ID는 감사에 `ANONYMOUS`로만 남긴다(ID 칸에 비밀번호를 잘못 넣은 경우의 노출 축소).
+  5. 로그인 요청 제한(429)은 웹 인스턴스 메모리에서 1분 단위로 센다. 접속 IP는 소켓 주소만 쓰고 `X-Forwarded-For`는 신뢰하지 않는다. 추적 IP 수 상한 10,000.
+  6. app_settings 보안 설정 값은 60초 캐시한다. 허용 범위를 벗어나면 기본값을 쓰고 경고 로그를 남긴다(안전 한계, 2026-12-01 사용자 확인): 유휴 만료 5~540분(최대 9시간), 잠금 기준 3~15회, 잠금 시간 1~1440분, 분당 로그인 요청 1~1000회. UI-20 설정 화면도 같은 범위로 입력을 검증한다.
+  7. Secure 쿠키: 설정 값이 false여도 Tomcat은 HTTPS로 받은 요청의 세션 쿠키에 Secure를 붙인다. 설정 값은 TLS를 앞단 프록시에서 끝내는 배치에서 Secure를 강제하는 용도다.
+  8. 보안 헤더: CSP `default-src 'self'`(인라인 스크립트·스타일·외부 리소스 금지, `frame-ancestors 'none'`), Referrer-Policy `same-origin`, 그 밖은 Spring Security 기본(nosniff, X-Frame-Options DENY, 캐시 금지, HTTPS에서 HSTS). JSP에 script·style 블록과 style 속성을 쓰지 않는다. 헤더는 요청 처리 전에 먼저 쓴다(HeaderWriterFilter eager). 기본 방식(응답 확정 시점에 쓰기)에서는 한글이 많은 JSP의 UTF-8 바이트 수가 문자 수보다 먼저 응답 버퍼를 넘어 홈 화면에서 보안 헤더가 빠졌다(2026-12-01 개발자 확인).
+  9. 로그인 후에는 원래 요청한 주소가 아니라 항상 첫 화면(`/`)으로 이동한다(저장된 요청 미사용). 대시보드(WP-02-05) 구현 후 첫 화면을 대시보드로 바꾼다.
+  10. 헤더의 데이터 모드(MOCK/REAL)는 배포 설정(`WEB_DATA_MODE`)으로 표시한다. 지정하지 않으면 "모드 미설정"으로 표시하고 임의로 표시하지 않는다.
+  11. 메뉴는 설계서의 12개 메뉴(15개 항목)를 모두 보이되, 구현되지 않은 화면은 링크 없이 "준비 중"으로 표시한다. 역할로 볼 수 없는 메뉴는 숨긴다(접근 제어는 서버가 별도로 한다).
+  12. 서체: 하나서체 파일이 없어 로컬 설치 서체(Noto Sans KR, 맑은 고딕 순)만 쓴다. 외부 웹폰트는 쓰지 않는다.
+  13. 잠금·비활성 검사는 비밀번호 확인 뒤에 한다(DaoAuthenticationProvider post-check). 기본 순서로는 잠금·비활성 계정이 BCrypt 계산 없이 바로 거부되어 응답 시간으로 계정 상태가 드러난다. 잠금·비활성 계정에 틀린 비밀번호를 넣으면 비밀번호 불일치(BAD_CREDENTIALS)로 기록되고 실패 횟수는 늘지 않는다.
+  14. 경로 판별(로그인 요청 제한 대상, API 여부)은 컨테이너가 디코딩한 서블릿 경로로 한다. 원문 URI로 비교하면 `/%6cogin`처럼 인코딩한 경로로 요청 제한을 우회할 수 있다(독립 검토 지적).
+  15. 세션 만료 안내("세션이 만료되었습니다.")는 앱 화면 안에서 이동하다(Sec-Fetch-Site: same-origin) 서버에 없는 세션으로 접근한 경우에만 보인다. 주소창·즐겨찾기 접속(none)과 다른 사이트 링크(cross-site 등)는 브라우저에 남은 이전 세션 쿠키(서버 재기동 등)가 있어도 안내 없이 로그인 화면만 보인다(2026-12-01 사용자 요청). 헤더를 보내지 않는 브라우저는 안내를 보인다. 안내 표시에만 쓰며 인증 판단에는 쓰지 않는다.
+- 알려진 제한:
+  - 로그인 요청 제한은 재기동 시 초기화되고 여러 웹 인스턴스 사이에 공유되지 않는다(프로토타입 단일 웹 서버 기준).
+- 확인 요청:
+  - 6번 허용 범위 값: 확인 완료(2026-12-01, 세션 최대 9시간·잠금 기준 최대 15회로 조정, 나머지 유지)
+  - 5번: 확인 완료(2026-12-01). 운영에서 웹 앞에 프록시를 두지 않는다. 접속 IP는 소켓 주소(getRemoteAddr)로 판단하고 `X-Forwarded-For`는 계속 신뢰하지 않는다. 이후 프록시·부하 분산 장비를 두게 되면 신뢰 프록시 설정(Tomcat RemoteIpValve)을 별도 결정으로 추가한다.
+- 영향 범위: `web` 보안·레이아웃·JSP·정적 리소스, `persistence` user·setting Mapper, V010
+- 검증: VERIFIED (2026-12-01 개발자 확인, `Doc/CheckList/Project202701_WP-02-01_개발자검증목록.md` A~G절 통과). E5~E7은 UI-20 이후
+- 롤백: 코드 되돌림. V010 적용 후에는 새 migration으로 컬럼 제거
+- 결정자: 박소명
+
+## D-025 비밀번호 변경 주기와 변경 화면
+
+- 날짜: 2026-12-01
+- 상태: 결정 (2026-12-01 사용자 지시). 구현은 시스템 관리(UI-20, WP-08-04)의 로그인·세션 기능과 함께 한다.
+- 관련: D-020(비밀번호 정책은 UI-20에서 정함), D-021, D-022, UI-00, UI-20, V001 `users.password_changed_at`
+- 결정: 로그인에 성공했을 때 `password_changed_at`이 없거나(NULL) 3개월 이상 지났으면 비밀번호 변경 화면을 띄운다.
+  - 기준 컬럼은 이미 있다(V001 `users.password_changed_at`, `p27_web` UPDATE 권한 V008). 새 migration은 필요 없다.
+  - 비밀번호를 바꾸면 `password_hash`와 `password_changed_at`을 갱신하고 감사(`USER_UPDATE`)를 남긴다.
+- 구현 때 정할 세부: 변경하기 전에 다른 화면을 쓸 수 없게 막을지, 3개월 기준을 고정할지 `app_settings` 설정 항목으로 둘지, 새 비밀번호 규칙(최소 길이·이전 비밀번호 재사용 금지 등).
+- 참고: 기본 관리자 SQL(D-021)은 `password_changed_at = now()`로 넣으므로, 이 규칙만으로는 첫 로그인에서 변경 화면이 뜨지 않는다.
+- 영향 범위: 웹 로그인 성공 처리, UI-20 계정·비밀번호 기능
+- 검증: UI-20 구현 후 개발자 수행(NOT_RUN)
+- 롤백: 로그인 성공 후 분기 제거
+- 결정자: 박소명
+
+## D-027 신규 등록 중복 요청 방지(요청 키 저장)
+
+- 날짜: 2026-12-01
+- 상태: 결정 (2026-12-01 사용자 승인)
+- 관련: DEV-02 WP-02-02(자산), WP-02-03(제품), T-34, 설계서 v1.4 "모든 수정: expectedRevision ... requestKey", 기획안 v0.4 §5.1, V002 `assets`·`software_products`, V001 `audit_logs.request_key`
+- 충돌 내용: 신규 등록은 대상 ID가 없어 같은 요청의 재전송을 알아볼 수 없다. 자산은 중복 기준(환경+구역+주소+포트)이 `assets`·`asset_endpoints`에 나뉘어 DB 유일 제약이 없다.
+- 대안:
+  1. 새 migration으로 등록 요청 키 컬럼(유일)을 추가하고 같은 키면 처음 결과를 돌려준다
+  2. migration 없이 중복 규칙(자산: DB 잠금으로 직렬화한 중복 검사, 제품: 기존 유일 제약)으로만 막고 두 번째 요청은 409
+- 결정: 1안.
+  - V011에서 `assets`, `software_products`에 `create_request_key text`(NULL 허용, 유일, 8~128자)를 추가하고 `p27_web`에 해당 컬럼 INSERT 권한을 준다. 기존 행은 NULL.
+  - 화면은 등록 폼을 열 때 요청 키를 만들고(브라우저 `crypto.randomUUID`) 재전송 때 같은 키를 보낸다.
+  - 같은 키가 다시 오면 새로 만들지 않고 처음 만든 대상을 돌려준다. 다른 사용자가 같은 키를 쓰면 409.
+  - 수정·비활성화는 `expectedRevision`으로 막고 요청 키는 감사 로그(`audit_logs.request_key`)에 남긴다.
+  - 기획안 §5.1 자산 중복 기준 검사(409)는 이와 별도로 구현한다.
+- 영향 범위: V011 migration, 자산·제품 등록 API·Mapper, 데이터 사전·DB 명세
+- 검증: WP-02-02·WP-02-03 구현 후 개발자 수행(NOT_RUN). 같은 키 재전송 시 1건만 생성, 이중 클릭(T-34)
+- 롤백: 코드 되돌림. V011 적용 후에는 새 migration으로 컬럼 제거
+- 결정자: 박소명
+
+## D-028 자산 수집 연결 정보(UI-03 F10~F13) 구현 시점
+
+- 날짜: 2026-12-01
+- 상태: 결정 (2026-12-01 사용자 지시)
+- 관련: UI-03-F10 프로필 참조, F11 호스트 공개 지문, F12 검증일, F13 허가 기록, V002 `asset_endpoints`(`credential_ref`, `identity_fingerprint`, `identity_verified_at/by`, `authorization_ref`), DEV-04, T-07, T-08
+- 대안:
+  1. DEV-02에서 입력·저장(형식 검사)만 하고 실제 대조는 DEV-04
+  2. DEV-04로 미룸
+- 결정: 2안. WP-02-02의 UI-03에는 F10~F13을 두지 않는다. DEV-04(수집기 SSH 어댑터)에서 입력·검증과 함께 구현한다.
+  - WP-02-02는 자산과 접속 정보(수집 방식, 포트, 구역)만 저장한다. 위 컬럼은 NULL로 둔다.
+  - 그동안 실제(REAL) 수집은 허가 기록·검증된 신원이 없어 `CONFIG_REQUIRED`다(설계 계약 그대로).
+  - 엑셀 자산 양식(WP-02-04)에도 F10~F13 열을 넣지 않고 DEV-04에서 추가한다.
+- 영향 범위: WP-02-02 UI-03 화면·API, WP-02-04 자산 양식, DEV-04
+- 검증: DEV-04 구현 후 개발자 수행(NOT_RUN)
+- 롤백: 해당 없음(구현 시점 결정)
+- 결정자: 박소명
+
+## D-029 WP-02-02 수집·엑셀 버튼 범위
+
+- 날짜: 2026-12-01
+- 상태: 결정 (2026-12-01 사용자 승인)
+- 관련: UI-02-A02 엑셀 양식, A03 업로드, A04 내보내기, A05 선택 수집, UI-03-A03 연결 시험, A04 즉시 수집, DEV-03, WP-02-04, D-024-11
+- 대안:
+  1. WP-02-02에서는 비활성 "준비 중"으로 표시하고 해당 WP에서 연결
+  2. 수집 버튼은 지금 작업 접수(`scan_jobs` INSERT)까지 구현
+- 결정: 1안. 위 버튼은 화면에 두되 비활성 "준비 중"으로 표시한다(메뉴의 "준비 중"과 같은 방식). 수집 버튼은 DEV-03 작업 큐 구현 때, 엑셀 버튼은 WP-02-04에서 연결한다.
+- 영향 범위: WP-02-02 UI-02·UI-03 화면
+- 검증: WP-02-02 개발자 검증 목록에 비활성 표시 확인 포함
+- 롤백: 해당 WP에서 버튼 연결
+- 결정자: 박소명
+
 ---
 
 ## 미결정 항목
 
-- 429 요청 제한 기준과 구현 방식 (DEV-02 인증 구현 시 결정, D-017 참조)
+- 로그인 외 API의 429 요청 제한 대상·기준 (UI-20 구현 시 결정, D-017·D-022 참조. 로그인 요청 제한은 D-022로 결정)
+- Apache POI 좌표·버전 승인 (WP-02-04 착수 전)
+- 로그인 잠금 안내 문구 (검토의견, 2026-12-01 사용자 요청으로 기록, UI-20 설정 화면 구현 때 검토)
+  - 요청: 계정이 잠기면 계정이 잠겨 일정 시간 동안 로그인할 수 없다고 안내한다.
+  - 보류 사유: 잠금 안내는 실제 계정에만 나오므로 같은 ID로 N회 틀려 보면 계정이 있는지 알 수 있다. 설계서 v1.6·v1.4 UI-00("서버 인증 전 존재 여부 노출 금지", "실패는 동일 문구")과 기획안 v0.4 UI-00("오류는 일반화")에 어긋나 현재는 원래 문구(원인과 관계없이 같은 문구)를 유지한다.
+  - 검토의견(수정 제안):
+    1. 일반 실패 문구에 설정 값을 넣는다: "계정 또는 비밀번호를 확인해 주세요. 비밀번호를 N회 연속 틀리면 M분 동안 로그인할 수 없습니다." 잠긴 계정도 같은 문구를 보이므로 계정 존재가 드러나지 않고, 사용자는 기다릴 시간을 알 수 있다. 설계서 원칙과 충돌하지 않는다(권장).
+    2. 없는 ID도 N회 틀리면 같은 잠금 안내를 보이게 한다(없는 ID의 실패 횟수를 따로 센다). 요청 문구를 그대로 쓸 수 있으나 장치가 추가된다.
+  - 공통 주의: 잠긴 동안에는 비밀번호가 맞든 틀리든 같은 문구여야 한다. 문구가 다르면 잠금 중에도 비밀번호를 맞혀 볼 수 있다.

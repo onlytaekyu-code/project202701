@@ -3,7 +3,7 @@
 - 작성일: 2026-11-30
 - 작성: Claude Code (DEV-01 WP-01-01)
 - 관련: 기획안 v0.4 §6·§7, 설계서 v1.4 §4·§5, 결정 D-008·D-011·D-012, ERD `Doc/DB/Project202701_DB_ERD.md`
-- 기준 소스: `db-migration/src/main/resources/db/migration/V001~V008` (4절 컬럼 표, 6절 권한 표는 migration SQL을 파싱해 생성)
+- 기준 소스: `db-migration/src/main/resources/db/migration/V001~V010` (4절 컬럼 표, 6절 권한 표는 migration SQL을 파싱해 생성)
 - 상태: VERIFIED (2026-11-30 개발자 확인: V001~V009 적용, 제약·트리거·런타임 권한 동작)
 
 ## 0. 이 문서의 범위와 한계
@@ -150,11 +150,15 @@ DRAFT ──► VALIDATED ──► TESTED ──► ACTIVE ◄──► DISABLE
 | `enabled` | boolean | N | `FALSE` |  |  |
 | `password_changed_at` | timestamptz | Y |  |  |  |
 | `last_login_at` | timestamptz | Y |  |  |  |
+| `failed_login_count` | integer | N | `0` |  | 연속 로그인 실패 횟수. 성공 또는 잠금 시 0 (V010, D-022) |
+| `locked_until` | timestamptz | Y |  |  | 로그인 잠금 해제 시각. NULL 또는 지난 시각이면 잠금 아님 (V010, D-022) |
 | `revision` | bigint | N | `0` |  |  |
 | `created_at` | timestamptz | N | `now()` |  |  |
 | `updated_at` | timestamptz | N | `now()` |  |  |
 
-- 제약: `uq_users_login_id`, `ck_users_login_id_format`, `ck_users_display_name_len`, `ck_users_password_hash_len`, `ck_users_enabled_requires_hash`, `ck_users_revision`
+- 제약: `uq_users_login_id`, `ck_users_login_id_format`, `ck_users_display_name_len`, `ck_users_password_hash_len`, `ck_users_enabled_requires_hash`, `ck_users_revision`, `ck_users_failed_login_count`(V010)
+- 로그인 기록(`last_login_at`, `failed_login_count`, `locked_until`) 갱신은 업무 수정이 아니므로 `revision`, `updated_at`을 바꾸지 않는다. 잠금 판단은 DB 시각(`now()`) 기준이다(V010).
+- 비밀번호 해시는 BCrypt cost 12(`$2a$12$...`, D-020).
 
 ### user_roles  (V001)
 
@@ -1073,7 +1077,7 @@ OS 필드 수동 보정(M). 필드당 활성 1건, 해제는 active=false
 |---|---|---|---|---|---|
 | `roles` | web | 전체 | - | - | - |
 | `roles` | collector | - | - | - | - |
-| `users` | web | 전체 | `login_id`, `display_name`, `password_hash`, `enabled`, `password_changed_at` | `display_name`, `password_hash`, `enabled`, `password_changed_at`, `last_login_at`, `revision`, `updated_at` | - |
+| `users` | web | 전체 | `login_id`, `display_name`, `password_hash`, `enabled`, `password_changed_at` | `display_name`, `password_hash`, `enabled`, `password_changed_at`, `last_login_at`, `revision`, `updated_at`, `failed_login_count`(V010), `locked_until`(V010) | - |
 | `users` | collector | - | - | - | - |
 | `user_roles` | web | 전체 | `user_id`, `role_code`, `granted_by` | - | 전체 |
 | `user_roles` | collector | - | - | - | - |
@@ -1160,3 +1164,4 @@ OS 필드 수동 보정(M). 필드당 활성 1건, 해제는 active=false
 | 2026-11-30 | 담당자 컬럼(자산·이슈·판단) users FK 제거, `owner_name` 텍스트로 변경 | D-015 |
 | 2026-11-30 | 6절 역할별 권한 추가(V008, 작업 취소 함수 포함) | D-017 |
 | 2026-11-30 | V009: 기존 함수 9개 search_path 고정(관리자 계정에서 트리거 42P01 결함 수정) | D-011-4, T-32 |
+| 2026-12-01 | V010: `users.failed_login_count`, `users.locked_until` 추가, `p27_web` 두 컬럼 UPDATE 권한(로그인 실패 잠금) | D-022, WP-02-01 |

@@ -13,6 +13,7 @@ import org.springframework.web.servlet.ModelAndView;
 
 import com.security.common.error.ErrorCode;
 import com.security.common.error.ErrorResponse;
+import com.security.web.support.RequestPaths;
 import com.security.web.support.TraceIds;
 
 import jakarta.servlet.RequestDispatcher;
@@ -34,7 +35,6 @@ public class AppErrorController implements ErrorController {
 	private static final Logger log = LoggerFactory.getLogger(AppErrorController.class);
 
 	static final String VIEW_NAME = "common/error";
-	private static final String API_PATH_PREFIX = "/api/";
 
 	@RequestMapping
 	public Object handleError(HttpServletRequest request) {
@@ -75,9 +75,7 @@ public class AppErrorController implements ErrorController {
 	}
 
 	private static boolean isApiRequest(HttpServletRequest request) {
-		Object uri = request.getAttribute(RequestDispatcher.ERROR_REQUEST_URI);
-		String path = (uri instanceof String value) ? value : request.getRequestURI();
-		return path != null && path.startsWith(request.getContextPath() + API_PATH_PREFIX);
+		return RequestPaths.isApi(request);
 	}
 
 }

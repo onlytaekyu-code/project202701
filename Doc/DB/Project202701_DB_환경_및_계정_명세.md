@@ -95,6 +95,25 @@ WHERE s.setdatabase = (SELECT oid FROM pg_database WHERE datname = 'project20270
 - `app` 스키마의 소유자는 `p27_migration`이고, `p27_web`과 `p27_collector`에 `U`(USAGE) 권한이 있다.
 - 세 계정의 `search_path=app`과 DB 전체 `TimeZone=UTC`가 보인다.
 
+### 4.4 기본 관리자 계정 (migration 적용 후 1회, D-021)
+
+웹 로그인에 쓸 기본 관리자 계정 2개를 만든다. 추가 계정과 역할은 시스템 관리 화면(UI-20, WP-08-04)에서 만든다.
+
+| 로그인 ID | 표시 이름 | 역할 |
+|---|---|---|
+| `system` | system | ADMIN |
+| `admin` | admin | ADMIN |
+
+1. migration V001~V010이 적용된 뒤, pgAdmin 등에서 `project202701` DB에 관리자 계정 또는 `p27_migration`으로 접속한다.
+2. `Doc/DB/sql/01_admin_user.sql`의 비밀번호 자리에 각 계정의 비밀번호를 적고 실행한다(각 72바이트 이하).
+3. 파일 끝 확인 조회에서 2건, `enabled = true`, `role_code = ADMIN`, `hash_prefix = $2a$12$`인지 확인한다.
+
+- 비밀번호는 DB 안에서 BCrypt cost 12로 해시해 저장한다(D-020). 해시에 쓰는 pgcrypto는 같은 트랜잭션에서 설치·제거되어 DB에 남지 않는다.
+- pgcrypto가 이미 설치되어 있거나 같은 로그인 ID가 있으면 오류가 나고 전체가 취소된다.
+- 계정마다 감사 로그 2건(`USER_CREATE`, `USER_ROLE_GRANT`, 행위자 `SYSTEM`)이 같은 트랜잭션으로 남는다.
+- 비밀번호를 적은 상태로 파일을 저장·커밋하지 않는다. pgAdmin으로 실행했으면 Query History의 실행 기록을 지운다.
+- 비밀번호 변경일(`password_changed_at`)이 없거나 3개월 이상 지난 계정은 로그인 시 비밀번호 변경 화면을 띄운다(D-025, UI-20 구현 때 적용).
+
 ## 5. 실행 단위별 접속
 
 ### 5.1 db-migration (DEV-00 smoke test, T-32 일부)
@@ -183,12 +202,13 @@ DROP ROLE IF EXISTS p27_migration;
 |---|---|
 | `Doc/DB/Project202701_DB_환경_및_계정_명세.md` | 이 문서 |
 | `Doc/DB/sql/00_bootstrap.sql` | 데이터베이스·계정·스키마 초기 구성 (psql 전용) |
-| `Doc/DB/sql/V001__*.sql` ~ `V009__*.sql` | migration 문서용 사본(원본과 동일 + 머리말 4줄). **직접 실행 금지**, 적용은 db-migration으로만. 원본과 다르면 원본이 기준 |
+| `Doc/DB/sql/01_admin_user.sql` | 기본 관리자 계정 2개(`system`, `admin`) 생성, migration 적용 후 1회. 비밀번호는 실행 전에 직접 기입 (4.4절, D-021) |
+| `Doc/DB/sql/V001__*.sql` ~ `V010__*.sql` | migration 문서용 사본(원본과 동일 + 머리말 4줄). **직접 실행 금지**, 적용은 db-migration으로만. 원본과 다르면 원본이 기준 |
 | `Doc/DB/Project202701_DB_데이터사전.md` | 테이블·컬럼·제약·트리거·애플리케이션 구현 참고 (D-011, D-012) |
 | `Doc/DB/Project202701_DB_ERD.md` | 그룹별 ERD (Mermaid) |
 | `Doc/CheckList/Project202701_DB_WP-01-01_개발자검증목록.md` | WP-01-01 개발자 검증 체크리스트 (migration 적용·스키마·제약·트리거) |
 | `Doc/CheckList/Project202701_DB_WP-01-02_개발자검증목록.md` | WP-01-02 개발자 검증 체크리스트 (런타임 계정 권한·작업 취소 함수·웹 공통 오류) |
-| `db-migration/src/main/resources/db/migration/` | Flyway migration. 이름 규칙 `V001__설명.sql`(D-011). 현재 `V001`~`V009` |
+| `db-migration/src/main/resources/db/migration/` | Flyway migration. 이름 규칙 `V001__설명.sql`(D-011). 현재 `V001`~`V010` |
 
 ## 10. 변경 이력
 
@@ -200,3 +220,5 @@ DROP ROLE IF EXISTS p27_migration;
 | 2026-11-30 | WP-01-02: V008 런타임 계정 권한(2절, 5.1절, 7절), 사본 V008, WP-01-02 검증 체크리스트 추가 (D-017) |
 | 2026-11-30 | V009 함수 search_path 고정(관리자 계정·백업 복원 시 트리거 42P01 결함 수정), 사본 V009 |
 | 2026-11-30 | 9절 검증 체크리스트 경로를 `Doc/CheckList/`로 정정 (개발자가 체크리스트를 한 폴더로 이동) |
+| 2026-12-01 | V010 로그인 실패 잠금(`users.failed_login_count`, `locked_until`, D-022), 사본 V010, 9절 범위 갱신 |
+| 2026-12-01 | 4.4절 기본 관리자 계정 생성 절차, 9절 `01_admin_user.sql` 추가 (D-021) |
