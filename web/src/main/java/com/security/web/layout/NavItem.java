@@ -15,7 +15,7 @@ import com.security.common.code.RoleCode;
 public enum NavItem {
 
 	DASHBOARD(null, "대시보드", "/dashboard", false, RoleCode.VIEWER),
-	ASSETS(null, "자산", "/assets", false, RoleCode.VIEWER),
+	ASSETS(null, "자산", "/assets", true, RoleCode.VIEWER),
 	INVENTORY_OS("인벤토리", "OS 인벤토리", "/inventory/os", false, RoleCode.VIEWER),
 	INVENTORY_SOFTWARE("인벤토리", "SW 인벤토리", "/inventory/software", false, RoleCode.VIEWER),
 	RECONCILIATION(null, "정합성", "/reconciliation", false, RoleCode.VIEWER),

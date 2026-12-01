@@ -1,0 +1,13 @@
+<%@ page pageEncoding="UTF-8" %>
+<%--
+  코드 표시 이름 목록(AssetLabels). 화면 스크립트가 data-group/data-code로 표시 이름을 읽는다.
+  인라인 스크립트를 쓰지 않기 위해(CSP) 숨은 요소로 내보낸다. 모든 값은 c:out으로 이스케이프한다.
+  첫 줄의 pageEncoding 선언은 지우지 않는다(포함 파일 한글 깨짐 방지).
+--%>
+<div id="code-labels" hidden>
+	<c:forEach var="group" items="${codeLabels}">
+		<c:forEach var="option" items="${group.value}">
+			<span data-group="<c:out value='${group.key}'/>" data-code="<c:out value='${option.code}'/>"><c:out value="${option.label}"/></span>
+		</c:forEach>
+	</c:forEach>
+</div>

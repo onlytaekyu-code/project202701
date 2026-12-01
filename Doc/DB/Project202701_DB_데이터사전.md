@@ -3,7 +3,7 @@
 - 작성일: 2026-11-30
 - 작성: Claude Code (DEV-01 WP-01-01)
 - 관련: 기획안 v0.4 §6·§7, 설계서 v1.4 §4·§5, 결정 D-008·D-011·D-012, ERD `Doc/DB/Project202701_DB_ERD.md`
-- 기준 소스: `db-migration/src/main/resources/db/migration/V001~V010` (4절 컬럼 표, 6절 권한 표는 migration SQL을 파싱해 생성)
+- 기준 소스: `db-migration/src/main/resources/db/migration/V001~V011` (4절 컬럼 표, 6절 권한 표는 migration SQL을 파싱해 생성)
 - 상태: VERIFIED (2026-11-30 개발자 확인: V001~V009 적용, 제약·트리거·런타임 권한 동작)
 
 ## 0. 이 문서의 범위와 한계
@@ -237,8 +237,9 @@ DRAFT ──► VALIDATED ──► TESTED ──► ACTIVE ◄──► DISABLE
 | `created_by` | uuid | Y |  | users(id) |  |
 | `updated_at` | timestamptz | N | `now()` |  |  |
 | `updated_by` | uuid | Y |  | users(id) |  |
+| `create_request_key` | text | Y |  |  | 등록 요청 키. 같은 키의 재요청은 같은 자산으로 처리 (V011, D-027) |
 
-- 제약: `uq_assets_id_os_family`, `ck_assets_name_len`, `ck_assets_address_format`, `ck_assets_os_family`, `ck_assets_env`, `ck_assets_owner_name`, `ck_assets_criticality`, `ck_assets_description_len`, `ck_assets_deactivation`, `ck_assets_revision`
+- 제약: `uq_assets_id_os_family`, `ck_assets_name_len`, `ck_assets_address_format`, `ck_assets_os_family`, `ck_assets_env`, `ck_assets_owner_name`, `ck_assets_criticality`, `ck_assets_description_len`, `ck_assets_deactivation`, `ck_assets_revision`, `uq_assets_create_request_key`(V011), `ck_assets_create_request_key_len`(V011)
 
 - 인덱스: `ix_assets_address`, `ix_assets_os_family_env`, `ix_assets_owner_name`
 
@@ -288,8 +289,9 @@ DRAFT ──► VALIDATED ──► TESTED ──► ACTIVE ◄──► DISABLE
 | `created_by` | uuid | Y |  | users(id) |  |
 | `updated_at` | timestamptz | N | `now()` |  |  |
 | `updated_by` | uuid | Y |  | users(id) |  |
+| `create_request_key` | text | Y |  |  | 등록 요청 키. 같은 키의 재요청은 같은 제품으로 처리 (V011, D-027) |
 
-- 제약: `ck_software_products_vendor_len`, `ck_software_products_name_len`, `ck_software_products_category`, `ck_software_products_version_scheme`, `ck_software_products_support_level`, `ck_software_products_description_len`, `ck_software_products_revision`
+- 제약: `ck_software_products_vendor_len`, `ck_software_products_name_len`, `ck_software_products_category`, `ck_software_products_version_scheme`, `ck_software_products_support_level`, `ck_software_products_description_len`, `ck_software_products_revision`, `uq_software_products_create_request_key`(V011), `ck_software_products_create_request_key_len`(V011)
 
 - 인덱스: `uq_software_products_vendor_name (UNIQUE)`
 
@@ -357,8 +359,9 @@ DRAFT ──► VALIDATED ──► TESTED ──► ACTIVE ◄──► DISABLE
 | `checked_at` | timestamptz | N |  |  |  |
 | `recorded_by` | uuid | Y |  | users(id) |  |
 | `created_at` | timestamptz | N | `now()` |  |  |
+| `request_key` | text | Y |  |  | 기록 요청 키. 같은 키의 재요청은 같은 근거로 처리 (V011, D-032) |
 
-- 제약: `fk_exposure_evidence_installation`, `ck_exposure_evidence_type`, `ck_exposure_evidence_claim`, `ck_exposure_evidence_source`, `ck_exposure_evidence_confidence`, `ck_exposure_evidence_note_len`, `ck_exposure_evidence_admin_recorder`
+- 제약: `fk_exposure_evidence_installation`, `ck_exposure_evidence_type`, `ck_exposure_evidence_claim`, `ck_exposure_evidence_source`, `ck_exposure_evidence_confidence`, `ck_exposure_evidence_note_len`, `ck_exposure_evidence_admin_recorder`, `uq_exposure_evidence_request_key`(V011), `ck_exposure_evidence_request_key_len`(V011)
 
 - 인덱스: `ix_exposure_evidence_asset`
 
@@ -1085,17 +1088,17 @@ OS 필드 수동 보정(M). 필드당 활성 1건, 해제는 active=false
 | `app_settings` | collector | - | - | - | - |
 | `audit_logs` | web | 전체 | `actor_user_id`, `actor_label`, `action`, `object_type`, `object_id`, `outcome`, `source_ip`, `correlation_id`, `request_key`, `detail` | - | - |
 | `audit_logs` | collector | - | `actor_label`, `action`, `object_type`, `object_id`, `outcome`, `correlation_id`, `detail` | - | - |
-| `assets` | web | 전체 | `name`, `address`, `os_family`, `env`, `owner_name`, `criticality`, `description`, `created_by`, `updated_by` | `name`, `address`, `os_family`, `env`, `owner_name`, `criticality`, `description`, `active`, `deactivated_at`, `deactivated_reason`, `revision`, `updated_at`, `updated_by` | - |
+| `assets` | web | 전체 | `name`, `address`, `os_family`, `env`, `owner_name`, `criticality`, `description`, `created_by`, `updated_by`, `create_request_key`(V011), `active`(V011), `deactivated_at`(V011), `deactivated_reason`(V011) | `name`, `address`, `os_family`, `env`, `owner_name`, `criticality`, `description`, `active`, `deactivated_at`, `deactivated_reason`, `revision`, `updated_at`, `updated_by` | - |
 | `assets` | collector | `id`, `name`, `address`, `os_family`, `env`, `active`, `revision` | - | - | - |
 | `asset_endpoints` | web | 전체 | `asset_id`, `os_family`, `protocol`, `port`, `network_zone`, `credential_ref`, `identity_fingerprint`, `identity_verified_at`, `identity_verified_by`, `authorization_ref`, `enabled`, `created_by`, `updated_by` | `protocol`, `port`, `network_zone`, `credential_ref`, `identity_fingerprint`, `identity_verified_at`, `identity_verified_by`, `authorization_ref`, `enabled`, `revision`, `updated_at`, `updated_by` | - |
 | `asset_endpoints` | collector | `id`, `asset_id`, `os_family`, `protocol`, `port`, `network_zone`, `credential_ref`, `identity_fingerprint`, `identity_verified_at`, `authorization_ref`, `enabled`, `revision` | - | - | - |
-| `software_products` | web | 전체 | `vendor`, `canonical_name`, `category`, `version_scheme`, `support_level`, `description`, `created_by`, `updated_by` | `vendor`, `canonical_name`, `category`, `version_scheme`, `support_level`, `description`, `revision`, `updated_at`, `updated_by` | - |
+| `software_products` | web | 전체 | `vendor`, `canonical_name`, `category`, `version_scheme`, `support_level`, `description`, `created_by`, `updated_by`, `create_request_key`(V011) | `vendor`, `canonical_name`, `category`, `version_scheme`, `support_level`, `description`, `revision`, `updated_at`, `updated_by` | - |
 | `software_products` | collector | 전체 | - | - | - |
 | `product_aliases` | web | 전체 | `product_id`, `alias`, `scheme`, `mapping_revision`, `approved_flag`, `approved_at`, `approved_by`, `created_by` | `product_id`, `mapping_revision`, `approved_flag`, `approved_at`, `approved_by` | - |
 | `product_aliases` | collector | 전체 | - | - | - |
 | `installations` | web | 전체 | `asset_id`, `product_id`, `origin`, `locator_key`, `package_id`, `install_path`, `lifecycle`, `linked_installation_id`, `created_by`, `updated_by` | `lifecycle`, `linked_installation_id`, `revision`, `updated_at`, `updated_by` | - |
 | `installations` | collector | 전체 | `asset_id`, `product_id`, `origin`, `locator_key`, `package_id`, `install_path`, `lifecycle`, `first_seen_at` | `package_id`, `install_path`, `lifecycle`, `first_seen_at`, `revision`, `updated_at` | - |
-| `exposure_evidence` | web | 전체 | `asset_id`, `installation_id`, `exposure_type`, `claim`, `source`, `confidence`, `evidence_note`, `checked_at`, `recorded_by` | - | - |
+| `exposure_evidence` | web | 전체 | `asset_id`, `installation_id`, `exposure_type`, `claim`, `source`, `confidence`, `evidence_note`, `checked_at`, `recorded_by`, `request_key`(V011) | - | - |
 | `exposure_evidence` | collector | - | `asset_id`, `installation_id`, `exposure_type`, `claim`, `source`, `confidence`, `evidence_note`, `checked_at` | - | - |
 | `detection_rules` | web | 전체 | `product_id`, `os_family`, `name`, `description`, `created_by`, `updated_by` | `name`, `description`, `revision`, `updated_at`, `updated_by` | - |
 | `detection_rules` | collector | 전체 | - | - | - |
@@ -1165,3 +1168,4 @@ OS 필드 수동 보정(M). 필드당 활성 1건, 해제는 active=false
 | 2026-11-30 | 6절 역할별 권한 추가(V008, 작업 취소 함수 포함) | D-017 |
 | 2026-11-30 | V009: 기존 함수 9개 search_path 고정(관리자 계정에서 트리거 42P01 결함 수정) | D-011-4, T-32 |
 | 2026-12-01 | V010: `users.failed_login_count`, `users.locked_until` 추가, `p27_web` 두 컬럼 UPDATE 권한(로그인 실패 잠금) | D-022, WP-02-01 |
+| 2026-12-01 | V011: `assets`·`software_products`에 `create_request_key`, `exposure_evidence`에 `request_key` 추가(유일, 8~128자), `p27_web` 세 컬럼 INSERT 권한(신규 등록 중복 요청 방지), `assets.active`·`deactivated_at`·`deactivated_reason` INSERT 권한(등록 시 활성 여부 지정) | D-027, D-032, WP-02-02 |

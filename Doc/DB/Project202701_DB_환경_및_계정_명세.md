@@ -203,12 +203,12 @@ DROP ROLE IF EXISTS p27_migration;
 | `Doc/DB/Project202701_DB_환경_및_계정_명세.md` | 이 문서 |
 | `Doc/DB/sql/00_bootstrap.sql` | 데이터베이스·계정·스키마 초기 구성 (psql 전용) |
 | `Doc/DB/sql/01_admin_user.sql` | 기본 관리자 계정 2개(`system`, `admin`) 생성, migration 적용 후 1회. 비밀번호는 실행 전에 직접 기입 (4.4절, D-021) |
-| `Doc/DB/sql/V001__*.sql` ~ `V010__*.sql` | migration 문서용 사본(원본과 동일 + 머리말 4줄). **직접 실행 금지**, 적용은 db-migration으로만. 원본과 다르면 원본이 기준 |
+| `Doc/DB/sql/V001__*.sql` ~ `V011__*.sql` | migration 문서용 사본(원본과 동일 + 머리말 4줄). **직접 실행 금지**, 적용은 db-migration으로만. 원본과 다르면 원본이 기준 |
 | `Doc/DB/Project202701_DB_데이터사전.md` | 테이블·컬럼·제약·트리거·애플리케이션 구현 참고 (D-011, D-012) |
 | `Doc/DB/Project202701_DB_ERD.md` | 그룹별 ERD (Mermaid) |
 | `Doc/CheckList/Project202701_DB_WP-01-01_개발자검증목록.md` | WP-01-01 개발자 검증 체크리스트 (migration 적용·스키마·제약·트리거) |
 | `Doc/CheckList/Project202701_DB_WP-01-02_개발자검증목록.md` | WP-01-02 개발자 검증 체크리스트 (런타임 계정 권한·작업 취소 함수·웹 공통 오류) |
-| `db-migration/src/main/resources/db/migration/` | Flyway migration. 이름 규칙 `V001__설명.sql`(D-011). 현재 `V001`~`V010` |
+| `db-migration/src/main/resources/db/migration/` | Flyway migration. 이름 규칙 `V001__설명.sql`(D-011). 현재 `V001`~`V011` |
 
 ## 10. 변경 이력
 
@@ -222,3 +222,4 @@ DROP ROLE IF EXISTS p27_migration;
 | 2026-11-30 | 9절 검증 체크리스트 경로를 `Doc/CheckList/`로 정정 (개발자가 체크리스트를 한 폴더로 이동) |
 | 2026-12-01 | V010 로그인 실패 잠금(`users.failed_login_count`, `locked_until`, D-022), 사본 V010, 9절 범위 갱신 |
 | 2026-12-01 | 4.4절 기본 관리자 계정 생성 절차, 9절 `01_admin_user.sql` 추가 (D-021) |
+| 2026-12-01 | V011 신규 등록 요청 키(`assets`·`software_products`.`create_request_key`, `exposure_evidence`.`request_key`, D-027·D-032), 자산 등록 시 활성 여부 INSERT 권한, 사본 V011, 9절 범위 갱신 |
