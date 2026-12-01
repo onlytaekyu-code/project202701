@@ -27,6 +27,7 @@
 | `p27_web` | 웹 런타임 | web | `WEB_DB_*` | `CONNECT`, `app` `USAGE` | 업무 CRUD, 보정, 작업 요청, 허용된 상태 조회. 관측 원본과 작업 완료 상태의 UPDATE/DELETE 금지 (T-28) |
 | `p27_collector` | 수집기 런타임 | collector | `COLLECTOR_DB_*` | `CONNECT`, `app` `USAGE` | 제한된 자산·규칙 참조 조회, 작업 claim, 결과·관측 저장, projection 갱신 |
 
+- DEV-01에서 부여할 권한은 WP-01-02의 `V008__runtime_role_grants.sql`로 구현했다(D-017). 테이블·컬럼별 상세는 데이터 사전 6절에 있다.
 - 세 계정 모두 `NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`다.
 - 세 계정 모두 `project202701`에서 `search_path = app`이다.
 - 런타임 계정은 `app` 스키마에 객체를 만들 수 없다(`CREATE` 권한 없음).
@@ -94,6 +95,25 @@ WHERE s.setdatabase = (SELECT oid FROM pg_database WHERE datname = 'project20270
 - `app` 스키마의 소유자는 `p27_migration`이고, `p27_web`과 `p27_collector`에 `U`(USAGE) 권한이 있다.
 - 세 계정의 `search_path=app`과 DB 전체 `TimeZone=UTC`가 보인다.
 
+### 4.4 기본 관리자 계정 (migration 적용 후 1회, D-021)
+
+웹 로그인에 쓸 기본 관리자 계정 2개를 만든다. 추가 계정과 역할은 시스템 관리 화면(UI-20, WP-08-04)에서 만든다.
+
+| 로그인 ID | 표시 이름 | 역할 |
+|---|---|---|
+| `system` | system | ADMIN |
+| `admin` | admin | ADMIN |
+
+1. migration V001~V010이 적용된 뒤, pgAdmin 등에서 `project202701` DB에 관리자 계정 또는 `p27_migration`으로 접속한다.
+2. `Doc/DB/sql/01_admin_user.sql`의 비밀번호 자리에 각 계정의 비밀번호를 적고 실행한다(각 72바이트 이하).
+3. 파일 끝 확인 조회에서 2건, `enabled = true`, `role_code = ADMIN`, `hash_prefix = $2a$12$`인지 확인한다.
+
+- 비밀번호는 DB 안에서 BCrypt cost 12로 해시해 저장한다(D-020). 해시에 쓰는 pgcrypto는 같은 트랜잭션에서 설치·제거되어 DB에 남지 않는다.
+- pgcrypto가 이미 설치되어 있거나 같은 로그인 ID가 있으면 오류가 나고 전체가 취소된다.
+- 계정마다 감사 로그 2건(`USER_CREATE`, `USER_ROLE_GRANT`, 행위자 `SYSTEM`)이 같은 트랜잭션으로 남는다.
+- 비밀번호를 적은 상태로 파일을 저장·커밋하지 않는다. pgAdmin으로 실행했으면 Query History의 실행 기록을 지운다.
+- 비밀번호 변경일(`password_changed_at`)이 없거나 3개월 이상 지난 계정은 로그인 시 비밀번호 변경 화면을 띄운다(D-025, UI-20 구현 때 적용).
+
 ## 5. 실행 단위별 접속
 
 ### 5.1 db-migration (DEV-00 smoke test, T-32 일부)
@@ -106,7 +126,10 @@ java -jar db-migration\target\project202701-db-migration-0.0.1-SNAPSHOT.jar
 ```
 
 - `Read-Host`로 입력하면 비밀번호가 PowerShell 명령 이력에 남지 않는다. `$env:` 변수는 해당 PowerShell 창에서만 유효하다.
-- 현재 migration 파일이 없으므로 기대 결과는 `app.flyway_schema_history` 생성 후 정상 종료다. "No migrations found" 류의 안내는 정상이다.
+- DEV-00 시점(migration 파일 없음)의 기대 결과는 `app.flyway_schema_history` 생성 후 정상 종료였다.
+- DEV-01 WP-01-01 이후에는 `V001`~`V007`이 순서대로 적용되어야 한다(테이블 목록: `Project202701_DB_데이터사전.md` 2절). `uuidv7()`을 쓰므로 PostgreSQL 18이어야 하며, 적용 전 `SELECT uuidv7();`로 확인할 수 있다.
+- WP-01-02의 `V008`은 런타임 계정(`p27_web`, `p27_collector`)의 테이블·컬럼 권한을 부여한다. 초기 구성의 두 역할이 없으면 실패한다(D-017).
+- 기존 DB에 V001~V007을 적용하기 전에 개발 DB 백업을 권장한다. 적용 후 같은 실행을 반복하면 추가 적용 없이 정상 종료해야 한다(T-32 재실행 안전).
 - `app` 스키마가 없으면 실패한다(`spring.flyway.create-schemas=false`). 4절을 먼저 수행한다.
 - 확인: `SELECT installed_rank, version, description, success FROM app.flyway_schema_history;`
 
@@ -162,7 +185,8 @@ DROP ROLE IF EXISTS p27_migration;
 | `password authentication failed` | 계정 이름과 `\password`로 입력한 비밀번호, 환경변수 값 |
 | `permission denied for database project202701` | 런타임 계정의 `CONNECT` 권한 (4.3절 `\l` 결과) |
 | `schema "app" does not exist` (db-migration) | 4절 초기 구성 수행 여부. Flyway는 스키마를 자동 생성하지 않도록 설정되어 있다 |
-| `permission denied for schema app` (web, collector) | 현재 정상일 수 있다. 테이블 권한은 DEV-01에서 부여한다 |
+| `permission denied for schema app` (web, collector) | 초기 구성 4절의 `app` USAGE 부여 여부 |
+| `permission denied for table ...` / `... for column ...` (web, collector) | V008 적용 여부(`flyway_schema_history`에 008). 적용 후라면 해당 계정에 허용되지 않은 작업이다(데이터 사전 6절 권한 표). 런타임 계정에 권한을 직접 추가하지 말고 새 migration으로 바꾼다 |
 | psql 한글 메시지가 깨짐 | 스크립트는 `\encoding UTF8`로 실행된다. 콘솔 출력만 깨지는 경우 `chcp 65001` 후 실행 |
 
 ## 8. 보안 주의
@@ -178,10 +202,23 @@ DROP ROLE IF EXISTS p27_migration;
 |---|---|
 | `Doc/DB/Project202701_DB_환경_및_계정_명세.md` | 이 문서 |
 | `Doc/DB/sql/00_bootstrap.sql` | 데이터베이스·계정·스키마 초기 구성 (psql 전용) |
-| `db-migration/src/main/resources/db/migration/` | DEV-01부터 추가할 Flyway migration 위치 (`V1__...sql`) |
+| `Doc/DB/sql/01_admin_user.sql` | 기본 관리자 계정 2개(`system`, `admin`) 생성, migration 적용 후 1회. 비밀번호는 실행 전에 직접 기입 (4.4절, D-021) |
+| `Doc/DB/sql/V001__*.sql` ~ `V010__*.sql` | migration 문서용 사본(원본과 동일 + 머리말 4줄). **직접 실행 금지**, 적용은 db-migration으로만. 원본과 다르면 원본이 기준 |
+| `Doc/DB/Project202701_DB_데이터사전.md` | 테이블·컬럼·제약·트리거·애플리케이션 구현 참고 (D-011, D-012) |
+| `Doc/DB/Project202701_DB_ERD.md` | 그룹별 ERD (Mermaid) |
+| `Doc/CheckList/Project202701_DB_WP-01-01_개발자검증목록.md` | WP-01-01 개발자 검증 체크리스트 (migration 적용·스키마·제약·트리거) |
+| `Doc/CheckList/Project202701_DB_WP-01-02_개발자검증목록.md` | WP-01-02 개발자 검증 체크리스트 (런타임 계정 권한·작업 취소 함수·웹 공통 오류) |
+| `db-migration/src/main/resources/db/migration/` | Flyway migration. 이름 규칙 `V001__설명.sql`(D-011). 현재 `V001`~`V010` |
 
 ## 10. 변경 이력
 
 | 날짜 | 내용 |
 |---|---|
 | 2026-11-27 | 최초 작성 (D-008) |
+| 2026-11-30 | migration 이름 규칙을 `V001__`로 정정(D-011), V001~V007 적용 기대 결과, 데이터 사전·ERD 파일 추가 |
+| 2026-11-30 | `Doc/DB/sql`에 migration 문서용 사본 V001~V007 추가 |
+| 2026-11-30 | WP-01-02: V008 런타임 계정 권한(2절, 5.1절, 7절), 사본 V008, WP-01-02 검증 체크리스트 추가 (D-017) |
+| 2026-11-30 | V009 함수 search_path 고정(관리자 계정·백업 복원 시 트리거 42P01 결함 수정), 사본 V009 |
+| 2026-11-30 | 9절 검증 체크리스트 경로를 `Doc/CheckList/`로 정정 (개발자가 체크리스트를 한 폴더로 이동) |
+| 2026-12-01 | V010 로그인 실패 잠금(`users.failed_login_count`, `locked_until`, D-022), 사본 V010, 9절 범위 갱신 |
+| 2026-12-01 | 4.4절 기본 관리자 계정 생성 절차, 9절 `01_admin_user.sql` 추가 (D-021) |

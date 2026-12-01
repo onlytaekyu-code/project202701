@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  로그인 인증(UI-00, WP-02-01). 모든 값은 #{...} 바인딩으로 전달한다(CLAUDE.md §8.1).
+  잠금 판단과 잠금 시각 계산은 DB 시각(now())으로 한다. 애플리케이션 서버 시계에 의존하지 않는다.
+  로그인 기록 갱신은 업무 수정이 아니므로 revision, updated_at을 바꾸지 않는다(V010).
+  p27_web 권한: users SELECT, UPDATE(last_login_at, failed_login_count, locked_until 포함), user_roles SELECT (V008, V010).
+-->
+<mapper namespace="com.security.persistence.user.UserLoginMapper">
+
+	<select id="selectByLoginId" resultType="com.security.persistence.user.LoginAccount">
+		SELECT id,
+		       login_id,
+		       display_name,
+		       password_hash,
+		       enabled,
+		       (locked_until IS NOT NULL AND locked_until > now()) AS locked
+		FROM app.users
+		WHERE login_id = #{loginId}
+	</select>
+
+	<select id="selectRoleCodes" resultType="string">
+		SELECT role_code
+		FROM app.user_roles
+		WHERE user_id = #{userId}
+		ORDER BY role_code
+	</select>
+
+	<update id="updateLoginSuccess">
+		UPDATE app.users
+		SET failed_login_count = 0,
+		    locked_until = NULL,
+		    last_login_at = now()
+		WHERE id = #{userId}
+	</update>
+
+	<update id="updateLoginFailure">
+		UPDATE app.users
+		SET failed_login_count = CASE WHEN failed_login_count + 1 >= #{maxFailures} THEN 0
+		                              ELSE failed_login_count + 1 END,
+		    locked_until = CASE WHEN failed_login_count + 1 >= #{maxFailures}
+		                        THEN now() + make_interval(mins => #{lockMinutes})
+		                        ELSE NULL END
+		WHERE login_id = #{loginId}
+		  AND enabled
+		  AND (locked_until IS NULL OR locked_until &lt;= now())
+	</update>
+
+	<select id="selectLockedNow" resultType="boolean">
+		SELECT EXISTS (
+			SELECT 1 FROM app.users
+			WHERE login_id = #{loginId}
+			  AND locked_until IS NOT NULL
+			  AND locked_until > now()
+		)
+	</select>
+
+</mapper>

@@ -1,0 +1,15 @@
+<%@ page pageEncoding="UTF-8" %>
+<%--
+  공통 head 요소. 포함하는 JSP에서 c 태그 라이브러리를 선언해야 한다.
+  CSRF 토큰은 JS(fetch)가 읽도록 meta 태그로 내보낸다(Spring Security _csrf 요청 속성). 폼은 hidden 값을 쓴다.
+  CSP(script-src/style-src 'self')로 인라인 스크립트·스타일을 쓰지 않는다. 외부 CDN·서체를 쓰지 않는다.
+--%>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="app-context-path" content="<c:out value='${pageContext.request.contextPath}'/>">
+<c:if test="${not empty _csrf}">
+<meta name="_csrf" content="<c:out value='${_csrf.token}'/>">
+<meta name="_csrf_header" content="<c:out value='${_csrf.headerName}'/>">
+</c:if>
+<link rel="stylesheet" href="<c:url value='/css/app.css'/>">

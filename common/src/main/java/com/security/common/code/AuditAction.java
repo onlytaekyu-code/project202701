@@ -1,0 +1,75 @@
+package com.security.common.code;
+
+/**
+ * 감사 행위 코드. DB는 형식(^[A-Z][A-Z0-9_]{2,63}$)만 검사하고 값 목록은 이 enum으로 관리한다(D-012).
+ * <p>
+ * 기능을 구현할 때 필요한 값을 추가한다. 이미 기록된 값은 이름을 바꾸거나 삭제하지 않는다(감사 조회 호환).
+ * 결과(성공, 실패, 거부)는 {@link AuditOutcome}으로 따로 기록하므로 행위 이름에 결과를 넣지 않는다.
+ */
+public enum AuditAction {
+
+	// 인증·계정·설정 (UI-00, UI-20)
+	LOGIN,
+	LOGOUT,
+	USER_CREATE,
+	USER_UPDATE,
+	USER_ROLE_GRANT,
+	USER_ROLE_REVOKE,
+	SETTING_UPDATE,
+
+	// 자산·제품 (UI-02, UI-03, UI-13)
+	ASSET_CREATE,
+	ASSET_UPDATE,
+	ASSET_DEACTIVATE,
+	ENDPOINT_CREATE,
+	ENDPOINT_UPDATE,
+	ENDPOINT_IDENTITY_VERIFY,
+	EXPOSURE_RECORD,
+	PRODUCT_CREATE,
+	PRODUCT_UPDATE,
+	PRODUCT_ALIAS_CREATE,
+	PRODUCT_ALIAS_APPROVE,
+
+	// 설치·보정·정합성 (UI-05, UI-06, UI-07)
+	INSTALLATION_CREATE_MANUAL,
+	INSTALLATION_LINK,
+	INSTALLATION_RETIRE,
+	OVERRIDE_CREATE,
+	OVERRIDE_DEACTIVATE,
+	RECONCILIATION_RESOLVE,
+
+	// 수집 작업·일정 (UI-11, UI-12, UI-17)
+	JOB_CREATE,
+	JOB_CANCEL,
+	JOB_RETRY,
+	SCHEDULE_CREATE,
+	SCHEDULE_UPDATE,
+	HOST_IDENTITY_MISMATCH,
+
+	// 탐지 규칙 (UI-14, UI-15)
+	RULE_CREATE,
+	RULE_VERSION_CREATE,
+	RULE_VALIDATE,
+	RULE_TEST,
+	RULE_ACTIVATE,
+	RULE_DISABLE,
+	RULE_ROLLBACK,
+	RULE_SET_ACTIVATE,
+
+	// 이슈·판단 (UI-08, UI-09, UI-10)
+	ISSUE_CREATE,
+	ISSUE_UPDATE,
+	ISSUE_EVALUATE,
+	ASSESSMENT_CREATE,
+	ASSESSMENT_UPDATE,
+
+	// 엑셀·내보내기·감사 조회 (UI-18, UI-19, UI-21)
+	IMPORT_UPLOAD,
+	IMPORT_COMMIT,
+	IMPORT_CANCEL,
+	EXPORT,
+	AUDIT_EXPORT,
+
+	// 권한 거부 등 특정 업무 행위에 속하지 않는 접근 기록
+	ACCESS;
+}

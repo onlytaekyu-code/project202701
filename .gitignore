@@ -31,3 +31,8 @@ build/
 
 ### VS Code ###
 .vscode/
+
+### Claude Code 개인 설정 (hookify 규칙 등) ###
+.claude/*.local.md
+.claude/settings.local.json
+.playwright-mcp/
