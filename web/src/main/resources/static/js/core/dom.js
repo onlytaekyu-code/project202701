@@ -2,9 +2,12 @@
  * 안전한 DOM 생성 도우미(XSS 방어, CLAUDE.md §9.1).
  * - 서버·사용자 값은 textContent로만 넣는다. innerHTML/outerHTML/insertAdjacentHTML을 쓰지 않는다.
  * - 속성 이름은 호출 코드의 고정 값만 쓴다. on* 이벤트 속성과 href/src의 javascript: 값을 거부한다.
+ * - URL 속성은 같은 출처의 절대 경로(/...)와 문서 안 이동 링크(#id, href만)만 허용한다.
  */
 
 const URL_ATTRIBUTES = new Set(["href", "src", "action", "formaction"]);
+/** 문서 안 요소로 이동하는 링크(예: 오류 요약의 #asset-name). 요소 id 형식만 허용한다. */
+const FRAGMENT_LINK = /^#[A-Za-z][\w:.-]*$/;
 
 function assertSafeAttribute(name, value) {
 	if (/^on/i.test(name)) {
@@ -12,6 +15,9 @@ function assertSafeAttribute(name, value) {
 	}
 	if (URL_ATTRIBUTES.has(name.toLowerCase())) {
 		const text = String(value).trim();
+		if (name.toLowerCase() === "href" && FRAGMENT_LINK.test(text)) {
+			return;
+		}
 		if (!(text.startsWith("/") && !text.startsWith("//"))) {
 			throw new Error("only same-origin absolute paths are allowed");
 		}

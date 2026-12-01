@@ -1,0 +1,351 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  자산·endpoint·노출 근거(UI-02, UI-03, WP-02-02). 모든 값은 #{...} 바인딩으로 전달한다(CLAUDE.md §8.1).
+  정렬은 AssetSearchCriteria.SORT_KEYS의 고정 키만 미리 작성한 분기로 바꾼다. ${...} 치환을 쓰지 않는다.
+  LIKE 값은 서비스가 LikePatterns로 escape한 값이며 ESCAPE '\'를 명시한다.
+  시각은 DB 시각(now())을 쓴다. revision은 갱신마다 1씩 올린다.
+  잠금·존재 확인 조회는 같은 트랜잭션에서 다시 실행될 수 있으므로 로컬 캐시를 쓰지 않는다(flushCache, useCache).
+  p27_web 권한: assets·asset_endpoints SELECT/INSERT/UPDATE(컬럼 지정), exposure_evidence SELECT/INSERT,
+  latest_os·scan_runs·scan_jobs·users SELECT (V008, V011).
+-->
+<mapper namespace="com.security.persistence.asset.AssetMapper">
+
+	<select id="selectNow" resultType="java.time.OffsetDateTime" flushCache="true" useCache="false">
+		SELECT now()
+	</select>
+
+	<!-- 목록·상세 공통 열: 활성 endpoint, 최신 OS 수집 요약, 진행 중 작업 수 -->
+	<sql id="assetSummaryColumns">
+		a.id,
+		a.name,
+		a.address,
+		a.os_family,
+		a.env,
+		a.owner_name,
+		a.criticality,
+		a.active,
+		a.revision,
+		a.updated_at,
+		e.id AS endpoint_id,
+		e.protocol,
+		e.port,
+		e.network_zone,
+		CASE WHEN sr.outcome IS NULL THEN 'NEVER' ELSE sr.outcome END AS collection_status,
+		lo.last_success_at,
+		lo.last_attempt_at,
+		(SELECT count(*)
+		   FROM app.scan_jobs j
+		  WHERE j.asset_id = a.id
+		    AND j.status IN ('PENDING', 'RUNNING', 'RETRY_PENDING')) AS active_job_count
+	</sql>
+
+	<sql id="assetSummaryFrom">
+		FROM app.assets a
+		LEFT JOIN app.asset_endpoints e ON e.asset_id = a.id AND e.enabled
+		LEFT JOIN app.latest_os lo ON lo.asset_id = a.id
+		LEFT JOIN app.scan_runs sr ON sr.id = lo.last_run_id
+	</sql>
+
+	<sql id="assetSearchWhere">
+		<where>
+			<if test="textPattern != null">
+				AND (a.name ILIKE #{textPattern} ESCAPE '\' OR a.address ILIKE #{textPattern} ESCAPE '\')
+			</if>
+			<if test="osFamily != null">
+				AND a.os_family = #{osFamily}
+			</if>
+			<if test="env != null">
+				AND a.env = #{env}
+			</if>
+			<if test="ownerPattern != null">
+				AND a.owner_name ILIKE #{ownerPattern} ESCAPE '\'
+			</if>
+			<if test="criticality != null">
+				AND a.criticality = #{criticality}
+			</if>
+			<if test="active != null">
+				AND a.active = #{active}
+			</if>
+			<if test="collectionStatus != null">
+				<choose>
+					<when test="collectionStatus == 'NEVER'">
+						AND sr.outcome IS NULL
+					</when>
+					<otherwise>
+						AND sr.outcome = #{collectionStatus}
+					</otherwise>
+				</choose>
+			</if>
+			<if test="lastSuccess != null">
+				<choose>
+					<when test="lastSuccess == 'WITHIN_48H'">
+						AND lo.last_success_at &gt;= now() - interval '48 hours'
+					</when>
+					<when test="lastSuccess == 'WITHIN_7D'">
+						AND lo.last_success_at &gt;= now() - interval '7 days'
+					</when>
+					<when test="lastSuccess == 'OVER_7D'">
+						AND lo.last_success_at &lt; now() - interval '7 days'
+					</when>
+					<otherwise>
+						AND lo.last_success_at IS NULL
+					</otherwise>
+				</choose>
+			</if>
+		</where>
+	</sql>
+
+	<select id="countAssets" resultType="long">
+		SELECT count(*)
+		<include refid="assetSummaryFrom"/>
+		<include refid="assetSearchWhere"/>
+	</select>
+
+	<select id="selectAssets" resultType="com.security.persistence.asset.AssetRow">
+		SELECT <include refid="assetSummaryColumns"/>
+		<include refid="assetSummaryFrom"/>
+		<include refid="assetSearchWhere"/>
+		ORDER BY
+		<choose>
+			<when test="sort == 'ADDRESS'">a.address</when>
+			<when test="sort == 'OS_FAMILY'">a.os_family</when>
+			<when test="sort == 'ENV'">a.env</when>
+			<when test="sort == 'OWNER'">a.owner_name</when>
+			<when test="sort == 'CRITICALITY'">
+				CASE a.criticality WHEN 'HIGH' THEN 1 WHEN 'MEDIUM' THEN 2 WHEN 'LOW' THEN 3 END
+			</when>
+			<when test="sort == 'LAST_SUCCESS'">lo.last_success_at</when>
+			<when test="sort == 'UPDATED'">a.updated_at</when>
+			<otherwise>a.name</otherwise>
+		</choose>
+		<choose>
+			<when test="descending">DESC</when>
+			<otherwise>ASC</otherwise>
+		</choose>
+		NULLS LAST,
+		a.id
+		LIMIT #{limit} OFFSET #{offset}
+	</select>
+
+	<select id="selectAssetDetail" resultType="com.security.persistence.asset.AssetRow" flushCache="true" useCache="false">
+		SELECT <include refid="assetSummaryColumns"/>,
+		       a.description,
+		       a.deactivated_at,
+		       a.deactivated_reason,
+		       a.created_at,
+		       cu.login_id AS created_by_login_id,
+		       uu.login_id AS updated_by_login_id
+		<include refid="assetSummaryFrom"/>
+		LEFT JOIN app.users cu ON cu.id = a.created_by
+		LEFT JOIN app.users uu ON uu.id = a.updated_by
+		WHERE a.id = #{id}
+	</select>
+
+	<select id="selectAssetForUpdate" resultType="com.security.persistence.asset.AssetRow" flushCache="true" useCache="false">
+		SELECT id,
+		       name,
+		       address,
+		       os_family,
+		       env,
+		       owner_name,
+		       criticality,
+		       description,
+		       active,
+		       deactivated_reason,
+		       revision
+		FROM app.assets
+		WHERE id = #{id}
+		FOR UPDATE
+	</select>
+
+	<!-- pg_advisory_xact_lock은 void를 돌려주므로 하위 쿼리로 감싸 1을 돌려준다. 트랜잭션이 끝나면 자동 해제된다. -->
+	<select id="lockTransaction" resultType="int" flushCache="true" useCache="false">
+		SELECT 1 FROM (SELECT pg_advisory_xact_lock(hashtextextended(#{key}, 0))) AS l
+	</select>
+
+	<select id="selectAssetByCreateRequestKey" resultType="com.security.persistence.asset.RequestKeyOwner" flushCache="true" useCache="false">
+		SELECT id,
+		       id AS asset_id,
+		       created_by AS owner_id
+		FROM app.assets
+		WHERE create_request_key = #{requestKey}
+	</select>
+
+	<select id="existsActiveDuplicate" resultType="boolean" flushCache="true" useCache="false">
+		SELECT EXISTS (
+			SELECT 1
+			FROM app.assets a
+			JOIN app.asset_endpoints e ON e.asset_id = a.id AND e.enabled
+			WHERE a.active
+			  AND a.env = #{env}
+			  AND a.address = #{address}
+			  AND e.port = #{port}
+			  AND e.network_zone IS NOT DISTINCT FROM #{networkZone,jdbcType=VARCHAR}
+			<if test="excludeAssetId != null">
+			  AND a.id &lt;&gt; #{excludeAssetId}
+			</if>
+		)
+	</select>
+
+	<!--
+	  등록 시 활성 여부를 정한다(UI-03-F06, V011 INSERT 권한). 비활성 등록은 사유와 등록 시각을 비활성 시각으로 남긴다
+	  (ck_assets_deactivation). revision은 0으로 시작한다.
+	-->
+	<insert id="insertAsset" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+		INSERT INTO app.assets (
+			name, address, os_family, env, owner_name, criticality, description,
+			active, deactivated_at, deactivated_reason,
+			created_by, updated_by, create_request_key
+		) VALUES (
+			#{name}, #{address}, #{osFamily}, #{env}, #{ownerName,jdbcType=VARCHAR}, #{criticality,jdbcType=VARCHAR},
+			#{description,jdbcType=VARCHAR},
+			#{active},
+			CASE WHEN CAST(#{active} AS boolean) THEN NULL ELSE now() END,
+			CASE WHEN CAST(#{active} AS boolean) THEN NULL ELSE #{deactivatedReason,jdbcType=VARCHAR} END,
+			#{actorId}, #{actorId}, #{createRequestKey}
+		)
+	</insert>
+
+	<!--
+	  active·deactivated_*는 ck_assets_deactivation 제약에 맞춰 함께 바꾼다.
+	  비활성으로 바뀌는 순간의 시각을 남기고, 비활성 상태에서 사유만 고치면 처음 비활성 시각을 유지한다.
+	  SET의 오른쪽 active는 갱신 전 값이다.
+	-->
+	<update id="updateAsset">
+		UPDATE app.assets
+		SET name = #{name},
+		    address = #{address},
+		    os_family = #{osFamily},
+		    env = #{env},
+		    owner_name = #{ownerName,jdbcType=VARCHAR},
+		    criticality = #{criticality,jdbcType=VARCHAR},
+		    description = #{description,jdbcType=VARCHAR},
+		    active = #{active},
+		    deactivated_at = CASE WHEN CAST(#{active} AS boolean) THEN NULL
+		                          WHEN active THEN now()
+		                          ELSE deactivated_at END,
+		    deactivated_reason = CASE WHEN CAST(#{active} AS boolean) THEN NULL
+		                              ELSE #{deactivatedReason,jdbcType=VARCHAR} END,
+		    revision = revision + 1,
+		    updated_at = now(),
+		    updated_by = #{actorId}
+		WHERE id = #{id}
+		  AND revision = #{expectedRevision}
+	</update>
+
+	<select id="countActiveJobs" resultType="int" flushCache="true" useCache="false">
+		SELECT count(*)
+		FROM app.scan_jobs
+		WHERE asset_id = #{assetId}
+		  AND status IN ('PENDING', 'RUNNING', 'RETRY_PENDING')
+	</select>
+
+	<select id="selectEnabledEndpointForUpdate" resultType="com.security.persistence.asset.EndpointRow" flushCache="true" useCache="false">
+		SELECT id,
+		       asset_id,
+		       os_family,
+		       protocol,
+		       port,
+		       network_zone,
+		       revision
+		FROM app.asset_endpoints
+		WHERE asset_id = #{assetId}
+		  AND enabled
+		FOR UPDATE
+	</select>
+
+	<insert id="insertEndpoint" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+		INSERT INTO app.asset_endpoints (
+			asset_id, os_family, protocol, port, network_zone, enabled, created_by, updated_by
+		) VALUES (
+			#{assetId}, #{osFamily}, #{protocol}, #{port}, #{networkZone,jdbcType=VARCHAR}, true, #{actorId}, #{actorId}
+		)
+	</insert>
+
+	<!--
+	  OS군 변경 준비: 자산 OS군을 바꾸기 직전에 같은 트랜잭션 안에서 잠시 비활성으로 둔다.
+	  활성 endpoint는 OS군·프로토콜 호환 제약(ck_asset_endpoints_protocol_compat)을 문장마다 검사하므로,
+	  자산 OS군 변경(FK로 endpoint에 전파)과 프로토콜 변경을 한 문장에서 할 수 없다. 바로 뒤의 updateEndpoint가 다시 활성으로 돌린다.
+	  업무 변경이 아니므로 revision·수정자를 바꾸지 않는다(트랜잭션 밖에서는 보이지 않음).
+	-->
+	<update id="suspendEndpointForOsChange">
+		UPDATE app.asset_endpoints
+		SET enabled = false
+		WHERE id = #{id}
+		  AND enabled
+	</update>
+
+	<!-- 접속 정보 수정(수집 방식·포트·구역). 같은 행을 고치고 revision을 올린다. 변경 전후 값은 감사 로그에 남긴다. -->
+	<update id="updateEndpoint">
+		UPDATE app.asset_endpoints
+		SET protocol = #{protocol},
+		    port = #{port},
+		    network_zone = #{networkZone,jdbcType=VARCHAR},
+		    enabled = true,
+		    revision = revision + 1,
+		    updated_at = now(),
+		    updated_by = #{actorId}
+		WHERE id = #{id}
+	</update>
+
+	<select id="selectExposureByRequestKey" resultType="com.security.persistence.asset.RequestKeyOwner" flushCache="true" useCache="false">
+		SELECT id,
+		       asset_id,
+		       recorded_by AS owner_id
+		FROM app.exposure_evidence
+		WHERE request_key = #{requestKey}
+	</select>
+
+	<!-- 웹 기록은 관리자 주장(ADMIN_CLAIM)이며 기록자가 필수다(ck_exposure_evidence_admin_recorder). -->
+	<insert id="insertExposure" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+		INSERT INTO app.exposure_evidence (
+			asset_id, exposure_type, claim, source, confidence, evidence_note, checked_at, recorded_by, request_key
+		) VALUES (
+			#{assetId}, #{exposureType}, #{claim}, 'ADMIN_CLAIM', #{confidence}, #{evidenceNote,jdbcType=VARCHAR},
+			#{checkedAt}, #{recordedBy}, #{requestKey}
+		)
+	</insert>
+
+	<select id="selectExposures" resultType="com.security.persistence.asset.ExposureRow" flushCache="true" useCache="false">
+		SELECT x.id,
+		       x.asset_id,
+		       x.exposure_type,
+		       x.claim,
+		       x.source,
+		       x.confidence,
+		       x.evidence_note,
+		       x.checked_at,
+		       x.recorded_by,
+		       u.login_id AS recorded_by_login_id,
+		       x.created_at
+		FROM app.exposure_evidence x
+		LEFT JOIN app.users u ON u.id = x.recorded_by
+		WHERE x.asset_id = #{assetId}
+		  AND x.installation_id IS NULL
+		ORDER BY x.checked_at DESC, x.created_at DESC, x.id DESC
+		LIMIT #{limit}
+	</select>
+
+	<!-- 유형별 현재 상태: 각 노출 유형의 최신 근거 1건(이력 건수 상한과 관계없이 정확히 계산). -->
+	<select id="selectCurrentExposures" resultType="com.security.persistence.asset.ExposureRow" flushCache="true" useCache="false">
+		SELECT DISTINCT ON (x.exposure_type)
+		       x.id,
+		       x.asset_id,
+		       x.exposure_type,
+		       x.claim,
+		       x.source,
+		       x.confidence,
+		       x.evidence_note,
+		       x.checked_at,
+		       x.recorded_by,
+		       u.login_id AS recorded_by_login_id,
+		       x.created_at
+		FROM app.exposure_evidence x
+		LEFT JOIN app.users u ON u.id = x.recorded_by
+		WHERE x.asset_id = #{assetId}
+		  AND x.installation_id IS NULL
+		ORDER BY x.exposure_type, x.checked_at DESC, x.created_at DESC, x.id DESC
+	</select>
+
+</mapper>

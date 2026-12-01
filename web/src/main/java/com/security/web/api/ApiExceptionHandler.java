@@ -17,6 +17,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.validation.FieldError;
 import org.springframework.validation.ObjectError;
 import org.springframework.validation.method.ParameterErrors;
@@ -79,6 +80,15 @@ public class ApiExceptionHandler {
 			log.info("Business rejection: {}", ex.getMessage());
 		}
 		return respond(code, ex.getFieldErrors(), request);
+	}
+
+	/**
+	 * 메서드 보안(@PreAuthorize) 거부는 여기서 응답하지 않고 다시 던진다. 아래 {@code Exception} 처리기가 500으로 바꾸지 않게 하고,
+	 * Spring Security(ExceptionTranslationFilter → SecurityErrorHandler)가 403 JSON 응답과 권한 거부 감사(ACCESS, DENIED)를 맡는다.
+	 */
+	@ExceptionHandler(AccessDeniedException.class)
+	void rethrowAccessDenied(AccessDeniedException ex) {
+		throw ex;
 	}
 
 	@ExceptionHandler(MethodArgumentNotValidException.class)

@@ -8,6 +8,7 @@ import org.springframework.security.authentication.AccountStatusUserDetailsCheck
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
 import org.springframework.security.config.ObjectPostProcessor;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -26,7 +27,7 @@ import jakarta.servlet.DispatcherType;
  * <ul>
  * <li>인증: 폼 로그인(POST /login, loginId/password), BCrypt cost 12. 계정 조회는 {@link AppUserDetailsService}.</li>
  * <li>인가: 기본 거부에 가깝게 경로별 최소 역할을 둔다. ADMIN ⊃ OPERATOR ⊃ VIEWER, AUDITOR는 별도(D-023).
- * 세부 기능 권한은 각 컨트롤러·서비스에서 다시 확인한다(화면 버튼 숨김은 보안 수단이 아님).</li>
+ * 세부 기능 권한은 서비스 메서드의 {@code @PreAuthorize}로 다시 확인한다(화면 버튼 숨김은 보안 수단이 아님).</li>
  * <li>CSRF: 상태 변경 요청 전체에 세션 저장 토큰을 요구한다(기본값). JSP는 폼 hidden 값, JS는 meta 태그 값을 헤더로 보낸다.</li>
  * <li>세션: 인증 시 세션 ID 변경, 로그아웃 시 세션 폐기·쿠키 삭제, 유휴 만료는 로그인 성공 시 설정 값으로 적용.</li>
  * <li>헤더: CSP(외부 스크립트·인라인 스크립트·인라인 스타일 금지), frame 금지, Referrer-Policy same-origin.
@@ -35,6 +36,7 @@ import jakarta.servlet.DispatcherType;
  */
 @Configuration(proxyBeanMethods = false)
 @EnableWebSecurity
+@EnableMethodSecurity
 public class SecurityConfiguration {
 
 	/** 정적 리소스. 인증 없이 받을 수 있으며 서버 데이터가 없다. */
@@ -50,8 +52,9 @@ public class SecurityConfiguration {
 
 	/**
 	 * 역할 포함 관계(D-023). AUDITOR는 다른 역할을 포함하지도, 포함되지도 않는다.
-	 * 요청 인가(authorizeHttpRequests)는 이 빈을 사용한다. 메서드 보안(@PreAuthorize)은 아직 쓰지 않으며,
-	 * 도입할 때 Spring Security 7 방식(AuthorizationManagerFactory)으로 같은 포함 관계를 적용한다.
+	 * 요청 인가(authorizeHttpRequests)와 메서드 보안(@PreAuthorize의 hasRole)이 모두 이 빈을 쓴다.
+	 * 메서드 보안은 {@code @EnableMethodSecurity} 설정이 RoleHierarchy 빈을 자동으로 받아 적용한다
+	 * (Spring Security 7.0.9 PrePostMethodSecurityConfiguration, D-024-2 갱신). 직접 expression handler를 만들지 않는다.
 	 */
 	@Bean
 	static RoleHierarchy roleHierarchy() {

@@ -44,9 +44,21 @@ export function contextPath() {
 	return value === "/" ? "" : value;
 }
 
-/** 멱등성 요청 키(T-34). 요청마다 새로 만들고, 같은 요청을 다시 보낼 때만 재사용한다. */
+/**
+ * 멱등성 요청 키(T-34). 요청마다 새로 만들고, 같은 요청을 다시 보낼 때만 재사용한다.
+ * crypto.randomUUID는 HTTPS·localhost(보안 컨텍스트)에서만 있으므로, 사내 IP로 HTTP 접속한 경우에는
+ * crypto.getRandomValues(보안 컨텍스트가 아니어도 사용 가능)로 같은 형식(UUID v4)을 만든다.
+ * 서버 형식(영문·숫자·'-'·'_' 8~128자)을 만족한다.
+ */
 export function newRequestKey() {
-	return crypto.randomUUID();
+	if (typeof crypto.randomUUID === "function") {
+		return crypto.randomUUID();
+	}
+	const bytes = crypto.getRandomValues(new Uint8Array(16));
+	bytes[6] = (bytes[6] & 0x0f) | 0x40;
+	bytes[8] = (bytes[8] & 0x3f) | 0x80;
+	const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+	return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
 /**
