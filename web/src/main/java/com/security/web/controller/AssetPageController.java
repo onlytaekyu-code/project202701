@@ -2,7 +2,6 @@ package com.security.web.controller;
 
 import java.util.UUID;
 
-import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.hierarchicalroles.RoleHierarchy;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -22,13 +21,8 @@ import com.security.web.security.ActorContext;
  * <p>
  * 권한: 목록·상세 조회는 VIEWER 이상(경로 인가), 등록 화면은 OPERATOR 이상. {@code canOperate}는 버튼 표시용이며
  * 실제 변경 권한은 API의 서비스 메서드 보안이 검사한다.
- * <p>
- * 보류(D-033): 이전 계획(v1.4)의 화면이다. 침해예방 취약점 관리(sub01)가 같은 경로({@code /api/v1/assets})를 쓰므로
- * {@code legacy-assets} 프로필에서만 등록한다(기본 실행에서는 경로가 없어 404). 코드는 보류 계획 재개 시 참고용으로 남긴다.
- * sub01 자산 API를 만든 뒤에는 이 프로필을 켜면 경로가 겹쳐 기동이 실패하므로, 재개할 때 경로를 먼저 바꾼다.
  */
 @Controller
-@Profile("legacy-assets")
 public class AssetPageController {
 
 	private final AssetService assetService;

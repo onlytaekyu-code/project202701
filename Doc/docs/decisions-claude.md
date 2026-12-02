@@ -4,8 +4,6 @@
 
 - 기획안 v0.3: `Doc/기획/Project202701_기획안_v0.3_프로토타입_개발기준.md`
 - 설계서 v1.1: `Doc/설계/Project202701_통합화면설계_및_AI개발지시서_v1.1.md`
-- 2026-12-02부터 현행 기준은 sub01(`Doc/설계/sub01/침해예방_취약점_관리_화면설계서_작업지시서_통합_v1.0.md`)이다(D-033, D-034). D-001~D-032는 이전 계획(v1.4/v0.4) 기준 기록이며 sub01에 이어 쓰는 범위는 D-034의 표를 따른다. 이 파일의 2026-12-02 이전 사본은 `Doc/261202/docs/decisions-claude_20261202.md`.
-- 2026-12-02 개발자가 이전 계획 산출물(검증 목록, DB 명세·데이터 사전·ERD·SQL 사본, 결정 기록 사본)을 `Doc/261202/`로 옮겼다. D-035 이전 기록에 나오는 `Doc/DB/...`, `Doc/CheckList/...` 경로는 `Doc/261202/DB/...`, `Doc/261202/CheckList/...`로 읽는다. 지금의 `Doc/DB`, `Doc/CheckList`는 sub01 문서용이다.
 
 ---
 
@@ -448,7 +446,7 @@
   8. 보안 헤더: CSP `default-src 'self'`(인라인 스크립트·스타일·외부 리소스 금지, `frame-ancestors 'none'`), Referrer-Policy `same-origin`, 그 밖은 Spring Security 기본(nosniff, X-Frame-Options DENY, 캐시 금지, HTTPS에서 HSTS). JSP에 script·style 블록과 style 속성을 쓰지 않는다. 헤더는 요청 처리 전에 먼저 쓴다(HeaderWriterFilter eager). 기본 방식(응답 확정 시점에 쓰기)에서는 한글이 많은 JSP의 UTF-8 바이트 수가 문자 수보다 먼저 응답 버퍼를 넘어 홈 화면에서 보안 헤더가 빠졌다(2026-12-01 개발자 확인).
   9. 로그인 후에는 원래 요청한 주소가 아니라 항상 첫 화면(`/`)으로 이동한다(저장된 요청 미사용). 대시보드(WP-02-05) 구현 후 첫 화면을 대시보드로 바꾼다.
   10. 헤더의 데이터 모드(MOCK/REAL)는 배포 설정(`WEB_DATA_MODE`)으로 표시한다. 지정하지 않으면 "모드 미설정"으로 표시하고 임의로 표시하지 않는다.
-  11. (2026-12-02 D-033으로 대체: 이전 계획 메뉴는 숨기고 sub01은 구현된 화면만 노출) 메뉴는 설계서의 12개 메뉴(15개 항목)를 모두 보이되, 구현되지 않은 화면은 링크 없이 "준비 중"으로 표시한다. 역할로 볼 수 없는 메뉴는 숨긴다(접근 제어는 서버가 별도로 한다).
+  11. 메뉴는 설계서의 12개 메뉴(15개 항목)를 모두 보이되, 구현되지 않은 화면은 링크 없이 "준비 중"으로 표시한다. 역할로 볼 수 없는 메뉴는 숨긴다(접근 제어는 서버가 별도로 한다).
   12. 서체: 하나서체 파일이 없어 로컬 설치 서체(Noto Sans KR, 맑은 고딕 순)만 쓴다. 외부 웹폰트는 쓰지 않는다.
   13. 잠금·비활성 검사는 비밀번호 확인 뒤에 한다(DaoAuthenticationProvider post-check). 기본 순서로는 잠금·비활성 계정이 BCrypt 계산 없이 바로 거부되어 응답 시간으로 계정 상태가 드러난다. 잠금·비활성 계정에 틀린 비밀번호를 넣으면 비밀번호 불일치(BAD_CREDENTIALS)로 기록되고 실패 횟수는 늘지 않는다.
   14. 경로 판별(로그인 요청 제한 대상, API 여부)은 컨테이너가 디코딩한 서블릿 경로로 한다. 원문 URI로 비교하면 `/%6cogin`처럼 인코딩한 경로로 요청 제한을 우회할 수 있다(독립 검토 지적).
@@ -585,145 +583,17 @@
 - 롤백: 코드 되돌림. V011 적용 후에는 새 migration으로 컬럼 제거
 - 결정자: Claude Code(구현 선택), 사용자 검토 대기
 
-## D-033 침해예방 취약점 관리(sub01) 병행 진행과 기존 계획 충돌 정리
-
-- 날짜: 2026-12-02
-- 상태: 결정 (2026-12-02 사용자 지시: 기존 프로젝트를 두고 메뉴를 숨긴 채 sub01 진행, 코드·DB 충돌은 sub01 기준으로 정리. 1·2번 방식은 사용자 선택)
-- 관련: `Doc/설계/sub01/침해예방_취약점_관리_화면설계서_작업지시서_통합_v1.0.md` §1.2·§2.3·§2.4·§6.1·§6.3, D-024-11, D-032
-- 충돌 내용: 기존 계획(v1.4/v0.4)의 자산·제품 사전·설치 제품·엑셀 가져오기 테이블과 자산 API(`/api/v1/assets`)가 sub01의 같은 개념과 구조·코드 값·경로가 다르다. 기존 메뉴는 미구현 화면을 "준비 중"으로 모두 보이지만(D-024-11) sub01은 구현된 단계의 메뉴만 노출한다(빈 메뉴 금지).
-- 대안(DB):
-  1. sub01 테이블을 새로 만들고 겹치는 기존 테이블은 그대로 두되 사용하지 않음
-  2. 기존 테이블을 sub01 구조로 변경해 재사용
-  3. 기존 도메인 테이블(V002~V007) 삭제 후 sub01 테이블 생성
-- 결정:
-  1. DB: 1안. 기존 V001~V011과 기존 DB는 바꾸지 않는다. 겹치는 기존 테이블(`assets`, `software_products`, `product_aliases`, `installations`, `import_batches`, `import_rows` 및 이에 연결된 V003~V007 테이블)은 sub01 기능에서 읽거나 쓰지 않는다. 지금 적용할 DB 변경은 없다.
-     - (2026-12-02 D-038로 대체: 이전 계획 DB 없이 `project202701`을 새로 구성하고 이전 계획 migration은 `db/migration-legacy`에 보관) 2026-12-02 보완(사용자 지시): sub01은 기존과 다른 DB를 쓰므로 테이블 이름은 sub01 §6.1 그대로 쓴다(`asset`, `product_master`, `product_alias` 등). sub01 migration은 기존 V001~V011과 분리해 관리하고, sub01 DB에 필요한 공통 테이블(사용자·역할·감사·설정)도 그 안에 둔다. 위치·Flyway 설정·DB 이름과 계정은 sub01 DEV-00에서 정한다.
-  2. 기존 자산 화면·API(WP-02-02): 코드는 남기고 경로만 막는다. `AssetPageController`, `AssetApiController`에 `@Profile("legacy-assets")`를 붙여 기본 실행에서는 등록되지 않는다(`/assets`, `/api/v1/assets`는 404). `/api/v1/assets`는 sub01이 쓴다. 서비스·Mapper·JSP·JS는 그대로 둔다.
-  3. 메뉴: `NavItem`에 메뉴 묶음(`VULN`/`ON_HOLD`)을 두고 기존 계획 항목은 모두 `ON_HOLD`로 표시하지 않는다. sub01 메뉴는 구현된 화면만 `VULN`으로 추가한다(DEV-01에서 공지 메뉴부터). 메뉴가 없으면 "사용할 수 있는 메뉴가 아직 없습니다"를 보인다.
-  4. 첫 화면: `/`(홈)를 계속 쓰고 안내 문구만 바꾼다. 점검 현황(SCR-01, DEV-06)이 구현되면 그 화면으로 이동하도록 바꾼다.
-  5. 헤더의 데이터 모드(MOCK/REAL) 표시는 sub01에 없는 개념이라 숨긴다. 설정(`app.display.data-mode`)과 값은 남긴다. 실행 환경 표시는 유지한다.
-  6. 그대로 같이 쓰는 것: 인증·세션·잠금·CSRF·보안 헤더, 역할(ADMIN/OPERATOR/VIEWER, 상하 관계 D-023. sub01 §2.2 "기존 인증/인가 체계 사용"에 따라 AUDITOR도 유지), 감사 로그, 설정, 공통 오류·목록 응답 형식, 요청 키·revision 방식, 공통 JS·레이아웃·CSS. sub01 §6.3은 "기존 프로젝트 URL·응답 규칙 우선"이므로 응답 형식(`{data, requestId}` 대신 기존 형식)과 입력 오류 상태 코드(422 대신 기존 400 `VALIDATION_ERROR`)는 기존 규칙을 따른다. 화면 색상도 sub01 §2.1 "기존 디자인 시스템 우선"에 따라 기존 CSS를 쓴다.
-- 영향 범위: web `layout/NavItem`·`LayoutModelAdvice`·`AppDisplayProperties`(주석), `controller/AssetPageController`, `api/asset/AssetApiController`, `controller/HomeController`(주석), JSP `layout/app-top.jspf`·`index.jsp`, `app.css`(빈 메뉴 안내)
-- 검증: VERIFIED (2026-12-02 개발자 확인, sub01 DEV-00 검증 목록 E4~E7: 빈 메뉴 안내, 데이터 모드 배지 없음, `/assets`·`GET /api/v1/assets` 404)
-- 롤백: 코드 되돌림(DB 변경 없음). 기존 자산 화면만 다시 쓰려면 `legacy-assets` 프로필을 켠다(sub01 자산 API를 만든 뒤에는 경로가 겹치므로 기존 경로를 먼저 바꾼다)
-- 결정자: 박소명(방향·1·2번), Claude Code(3~6번 세부)
-
-## D-034 지침(CLAUDE.md·AGENTS.md v1.7) sub01 반영
-
-- 날짜: 2026-12-02
-- 상태: 결정 (2026-12-02 사용자 지시: 겹치는 부분은 sub01에 맞춤. 테스트 범위는 사용자 선택 "단위 테스트 작성만 AI")
-- 관련: sub01 §1.2·§1.3·§2·§4~§8, CLAUDE.md §0~§13, D-033
-- 백업: `CLAUDE_20261202.md`, `AGENTS_20261202.md`(v1.6 원문), `Doc/261202/docs/decisions-claude_20261202.md`(이 파일의 변경 전 사본, 개발자가 옮김)
-- 결정:
-  1. 현행 개발 대상·기준 문서를 sub01로 바꾼다(§1, §2.1). 이전 계획 문서와 v1.6 지침은 보류 참고로 둔다.
-  2. 충돌 처리(§2.2): sub01과 겹치면 sub01을 따른다. sub01이 기존 우선으로 정한 항목(기술 스택, URL·응답 규칙, 디자인 시스템, 패키지·폴더 구조, 인증·인가 체계)은 기존을 따른다.
-  3. 테스트(§0, §6.2, §10, §11): AI는 기능별 JUnit 단위 테스트(`src/test`)를 작성한다. 모든 테스트 실행과 결과 확인은 개발자가 한다. 통합 테스트 모듈·DB/앱 기동 테스트·E2E 스크립트·CI 설정은 AI가 만들지 않는다. hookify `block-test-sources`는 `integration-tests`만 막도록 바꿨고 `block-test-build-run`(test·package 등 Maven 실행, 앱 기동, psql·flyway)은 그대로 둔다.
-  4. db-dev(§8, §13.2): sub01 §8.3에 맞춰 승인된 개발 DB의 스키마·메타데이터 읽기 조회와 migration 검토를 허용한다. 업무 데이터 조회·DML·DDL·migration 실행·운영 DB 접근은 금지한다.
-  5. 불변 제약(§4): sub01 기준으로 바꿨다(웹·서버의 대상 접속 금지, 읽기 전용 오프라인 수집기, 공통 입력 서비스, 스냅샷 기반 판별·자동값 불변, 추정 금지·UNKNOWN, DB 원본, 공지 원본·운영 정보 외부 반출 금지). 이전 계획의 원격 수집·A/M/E·작업 큐 제약은 백업 지침에 남긴다.
-  6. 단계(§5)·도구(§13.5): sub01 DEV-00~09 표로 바꿨다. 메뉴는 구현된 단계 화면만 노출한다.
-  7. ID 규칙(§6.1): 작업 DEV-xx(세분 DEV-xx-yy), 화면 SCR-xx, 시험 TC-xx. 이전 계획 ID는 "구"를 붙인다(예: 구 WP-02-02). 결정 번호는 D-035부터 이어 쓴다. 검증 목록은 `Doc/CheckList/Project202701_sub01_DEV-xx_개발자검증목록.md`.
-  8. 구조(§7): sub01 영역은 기존 모듈의 영역별 패키지(`com.security.web.advisory` 등), JSP `WEB-INF/jsp/vuln/<영역>/`, 스크립트 `static/js/pages/vuln/`, 오프라인 수집기는 루트 `collectors/`. sub01 §7.1의 `docs/`는 `Doc/` 아래 기존 위치로 대응한다.
-  9. 승인 게이트(§3.3): POI는 sub01 DEV-01 전, JSON Schema 검증 방법은 DEV-07 전. MINA SSHD·WinRM과 Java `collector` 모듈은 이전 계획 전용(sub01 V2.1 전 사용 안 함).
-  10. 이전 결정의 sub01 적용 범위:
-
-| 구분 | 결정 | sub01 적용 |
-|---|---|---|
-| 빌드·모듈·의존성 | D-001~D-010, D-013, D-014 | 그대로 적용 |
-| DB 계정·물리 설계 기본 | D-008, D-011, D-016 | 원칙(역할 분리, UUID, timestamptz, 제약 방식)만 참고. sub01 DB 세부는 DEV-00에서 다시 정함 |
-| 공통 오류·권한·감사 | D-017, D-019~D-024, D-027 | 그대로 적용(D-024-11 메뉴는 D-033으로 대체) |
-| 이전 계획 업무 | D-012, D-015, D-018, D-028~D-032 | 보류. sub01에 적용하지 않음 |
-| 비밀번호 변경 | D-025 | 공통 인증 기능으로 유지. 구현 시점은 sub01 계정 관리 범위를 정할 때 다시 정함 |
-
-- 영향 범위: `CLAUDE.md`, `AGENTS.md`(동일 내용), `.claude/hookify.block-test-sources.local.md`, 이 파일
-- 검증: 문서 변경(실행 검증 없음). `CLAUDE.md`와 `AGENTS.md` 동일 확인
-- 롤백: 백업 파일로 되돌림. hookify 패턴을 `(src[/\\]test[/\\])|(integration-tests[/\\])`로 되돌림
-- 결정자: 박소명(방향·테스트 범위·테이블 이름), Claude Code(세부 문구)
-
-## D-035 sub01 DB 구성과 공지 원본 Git 제외
-
-- 날짜: 2026-12-02
-- 상태: 결정 (2026-12-02 사용자 지시: 공지는 Git에 올리지 않는다, DB 이름은 기존 이름의 202701을 202702로, 기존과 충돌하지 않는 나머지는 기존과 동일)
-- 관련: D-008, D-016-3, D-033, D-034, sub01 §6.1·§6.2·§7.1·§7.3, SCR-02
-- 결정:
-  1. 공지 원본: `.gitignore`에 `/Doc/취약점 양식/`을 추가했다. 이미 추적 중인 5개 파일은 개발자가 인덱스에서 빼고(`git rm -r --cached "Doc/취약점 양식"`) 커밋한다. 이 파일들은 커밋 `a9c9d9d`로 원격(`origin/main`, `origin/sm`)에 이미 올라가 있으므로 원격 이력 처리(이력 재작성·강제 푸시 여부)는 개발자가 판단한다. 로컬 파일은 내부 승인 경로의 자료로만 쓴다.
-  2. (D-038로 대체: DB 이름 `project202701`) DB 이름: `project202702`. 서버, 업무 스키마 `app`, DB 시간대 UTC, PUBLIC 권한 회수, 역할별 `search_path`는 기존(D-008, `Doc/261202/DB/sql/00_bootstrap.sql`)과 같게 한다.
-  3. 계정: (2026-12-02 D-037로 변경: sub01 전용 계정 `p2702_migration`·`p2702_web`을 새로 만든다) 처음 결정은 기존 `p27_migration`·`p27_web`을 재사용하고 `p27_collector`에는 권한을 주지 않는 것이었다.
-  4. (D-038로 대체: `db/migration`에 V001부터, 이전 계획 migration은 `db/migration-legacy`) migration: 기존 db-migration 모듈과 Flyway 설정(이력 테이블 스키마 `app`, clean 금지, 적용 시 검증)을 그대로 쓰고 파일 위치만 `classpath:db/migration-vuln`으로 분리한다. 번호는 V001부터 새로 시작한다. 공통 테이블(사용자·역할·사용자 역할·설정·감사·로그인 잠금)과 함수·권한은 기존 V001·V008·V009·V010과 같은 구조로 만든다. sub01 DB에서 실행할 때 위치를 고르는 방법은 DEV-00에서 정한다.
-  5. 업로드 한도: 공지 XLSX 파일 크기는 sub01 제안값 20MB(SCR-02. 기존 10 MiB와 겹치므로 D-034-2에 따라 sub01), 행 수 한도는 sub01에 없으므로 기존 5000행(D-016-3).
-  6. sub01 코드 값 enum: `com.security.common.code.vuln` 패키지에 둔다. 기존 `AssetEnvironment`·`Criticality` 등과 이름이 같아도 패키지로 구분된다(D-034-8 영역별 패키지).
-  7. 계정·설정 화면: sub01에 없으므로 기존 계획(구 UI-20 범위)과 같게 둔다. 구현 시점은 sub01 단계와 별도로 정한다.
-- 영향 범위: `.gitignore`, `CLAUDE.md`·`AGENTS.md` §8.2, 이 파일. DEV-00 산출물: `project202702` 초기 구성 SQL(기존 `00_bootstrap.sql`에서 역할 생성 제외), DB 환경 명세 추가, db-migration 위치 설정, 공통 테이블 migration
-- 검증: VERIFIED (2026-12-02, DEV-00 검증 목록. 2~4번은 D-038 기준으로 대체되어 확인)
-- 롤백: `.gitignore` 줄 삭제. DB 구성은 생성 전이므로 문서만 수정
-- 결정자: 박소명(1~4, 7), Claude Code(5·6은 D-034 규칙 적용)
-
-## D-036 sub01 DEV-00: DB 구성과 migration 묶음 분리 구현
-
-- 날짜: 2026-12-02
-- 상태: 일부 대체 (D-038: 1·2·5번 대체, 프로필 `vuln`과 대상 DB 확인 장치 제거, 7번 패턴은 `migration-legacy`로 변경). 3·4·6·8번은 유지(파일 위치·계정 이름만 D-038 기준)
-- 관련: sub01 DEV-00, D-005, D-008, D-017, D-035
-- 내용:
-  1. migration 묶음: `db-migration/src/main/resources/db/migration-vuln`, 프로필 `vuln`(`application-vuln.properties`)에서 `spring.flyway.locations`만 바꾼다. 접속 환경변수와 나머지 Flyway 설정(스키마 `app`, clean 금지, 적용 시 검증, 스키마 자동 생성 안 함)은 공통이다.
-  2. 대상 DB 확인(AI 선택): `app.migration.expected-database`(기본 `project202701`, 프로필 `vuln`은 `project202702`)와 접속 DB의 `current_database()`가 다르면 아무것도 적용하지 않고 실패한다(`MigrationTargetGuard`, Boot `FlywayMigrationStrategy`). 프로필을 빠뜨리거나 URL을 잘못 주면 기존 V001~V011과 sub01 테이블이 한 DB에 섞이고 Flyway 이력이 어긋나 되돌리기 어렵기 때문이다. 기존 DB 실행에도 적용된다(기존 동작 변화: 접속 DB가 `project202701`이 아니면 실패).
-  3. V001: 기존 V001+V009+V010 적용 결과와 같은 구조를 한 파일로 만든다(함수는 정의할 때 `search_path` 고정, `users`에 로그인 잠금 컬럼 포함). `roles` 설명만 sub01 §2.2 문구로 바꿨다.
-  4. V002: 기존 V008 2.1절(사용자·설정·감사)과 V010에서 웹 계정에 준 권한과 같고 대상 계정은 `p2702_web`이다(D-037). 수집기 계정은 없다(D-035-3).
-  5. 초기 구성 SQL(`Doc/DB/sql/00_bootstrap.sql`)은 기존 초기 구성처럼 계정(`p2702_migration`, `p2702_web`)을 만들고 비밀번호를 입력받은 뒤 DB·스키마를 만든다(D-037). 관리자 계정 SQL(`01_admin_user.sql`)은 기존과 같고 대상 DB만 다르다.
-  6. 문서: `Doc/DB/Project202701_sub01_DB_환경_및_계정_명세.md`, `Doc/DB/Project202701_sub01_DB_데이터사전.md`, migration 문서용 사본(`Doc/DB/sql/V001`, `V002`), `Doc/CheckList/Project202701_sub01_DEV-00_개발자검증목록.md`.
-  7. hookify `warn-edit-migration`이 `db/migration-vuln`도 대상으로 하도록 패턴을 넓혔다.
-  8. 단위 테스트: 작성하지 않았다. 대상 DB 확인은 DB 접속에 묶인 설정 코드이고 db-migration 모듈에 테스트 의존성이 없다(추가하려면 의존성 승인 필요). 개발자 검증 목록 C1·C5로 확인한다.
-- 영향 범위: db-migration(`MigrationApplication` 주석, `MigrationTargetGuard`, `MigrationTargetProperties`, `application.properties`, `application-vuln.properties`, `db/migration-vuln/V001~V002`), web `application.properties`(주석), `Doc/DB`, `Doc/CheckList`, `.claude/hookify.warn-edit-migration.local.md`
-- 검증: VERIFIED (2026-12-02 개발자 확인, `Doc/CheckList/Project202701_sub01_DEV-00_개발자검증목록.md` A~E절 통과. 3·4·6·8번 기준. 1·2·5번은 D-038로 대체)
-- 롤백: 적용 전에는 파일 삭제. 적용 후에는 `DROP DATABASE project202702`(환경 명세 8절) 후 다시 구성. 대상 DB 확인을 빼려면 `MigrationTargetGuard` 삭제
-- 결정자: 박소명(D-035 방향), Claude Code(세부 구현)
-
-## D-037 sub01 DB 전용 계정 새로 만들기
-
-- 날짜: 2026-12-02
-- 상태: 대체 (D-038. 사용자가 선택을 정정함: DB 이름도 기존 이름으로 두고 처음부터 새로 만드는 것이 원래 의도)
-- 관련: D-008, D-035-3(대체), D-036-4·5
-- 충돌 내용: PostgreSQL 계정 이름은 서버 전체에서 하나뿐이라 같은 서버에 `p27_*`를 새로 만들 수 없다.
-- 대안:
-  1. DB `project202702` 유지, 계정 `p2702_migration`·`p2702_web` 새로 생성
-  2. DB·계정 이름을 기존(`project202701`, `p27_*`)으로 쓰고 기존 DB·계정을 삭제한 뒤 새로 생성
-  3. 계정 이름 `p27_*`로 다른 DB 서버에 생성
-- 결정: 1안. 초기 구성 스크립트가 두 계정을 만들고 비밀번호를 입력받는다(기존 초기 구성과 같은 속성: `NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`). DB 소유자·`app` 스키마 소유자는 `p2702_migration`, 웹은 `p2702_web`. 수집기 계정은 만들지 않는다. 두 DB 계정은 서로 다른 DB에 접속할 수 없다(각 DB에서 PUBLIC CONNECT 회수).
-- 영향 범위: `Doc/DB/sql/00_bootstrap.sql`·`01_admin_user.sql`, `db/migration-vuln/V002`(대상 계정), sub01 DB 환경 명세·데이터 사전·DEV-00 검증 목록, `CLAUDE.md`·`AGENTS.md` §8.2, web `application.properties`(주석)
-- 검증: N/A (D-038로 대체되어 적용하지 않음)
-- 롤백: 적용 전에는 문서 수정. 적용 후에는 환경 명세 8절 정리(DB와 `p2702_*` 계정 삭제) 후 다시 구성
-- 결정자: 박소명
-
-## D-038 이전 계획 DB 없이 개발 DB를 새로 구성
-
-- 날짜: 2026-12-02
-- 상태: 결정 (2026-12-02 사용자 지시: 기존 DB가 없는 것처럼 아예 새로 만드는 SQL. DB 이름은 그대로 `project202701`)
-- 관련: D-008, D-033-1, D-035-2~4(대체), D-036(일부 대체), D-037(대체), CLAUDE.md §8.2
-- 충돌 내용: 같은 이름의 DB·계정을 새로 만들려면 이전 계획 DB(`project202701`)와 계정(`p27_*`)이 없어야 한다. 이전 계획 migration V001~V011은 이미 그 DB에 적용된 파일이다.
-- 결정:
-  1. DB `project202701`, 스키마 `app`, 계정 `p27_migration`(DB·스키마 소유자)·`p27_web`(웹)을 초기 구성 스크립트로 새로 만든다. 속성·시간대·PUBLIC 권한 회수는 D-008과 같다. 수집기 계정(`p27_collector`)은 sub01에 필요 없어 만들지 않는다.
-  2. 같은 서버에 이전 계획 DB·계정이 남아 있으면 개발자가 필요한 백업 후 정리한 뒤 구성한다(환경 명세 4.1·8절). AI는 정리·삭제를 실행하지 않는다.
-  3. migration: sub01 V001(공통 테이블)·V002(웹 권한)를 기본 위치 `db/migration`에 둔다. 이전 계획 V001~V011은 `db/migration-legacy`로 옮겨 보관만 한다(Flyway 위치 밖이라 적용되지 않음, 수정 금지). 적용된 migration 수정·삭제 금지(CLAUDE.md §8.2)는 그 파일이 적용된 DB를 계속 쓸 때의 규칙이며, 이번에는 DB를 새로 만들기 때문에 이동했다. 원본은 Git 이력과 `Doc/261202/DB/sql` 사본에도 있다.
-  4. 프로필 `vuln`, `application-vuln.properties`, 대상 DB 확인 장치(`MigrationTargetGuard`, `MigrationTargetProperties`)는 DB가 하나가 되어 필요 없으므로 지웠다. 이전 계획 DB에 잘못 실행하면 Flyway 검증(checksum 불일치)이 중단한다.
-  5. 이전 계획의 자산 화면(`legacy-assets` 프로필)은 새 DB에 해당 테이블이 없어 쓸 수 없다. 코드는 D-033대로 남긴다.
-- 영향 범위: `Doc/DB/sql/00_bootstrap.sql`·`01_admin_user.sql`·`V001`·`V002` 사본, db-migration(`db/migration`, `db/migration-legacy`, `application.properties`, `MigrationApplication` 주석), sub01 DB 환경 명세·데이터 사전·DEV-00 검증 목록, `CLAUDE.md`·`AGENTS.md` §8.2, web `application.properties`(주석), `.claude/hookify.warn-edit-migration.local.md`(`migration-legacy` 포함)
-- 검증: VERIFIED (2026-12-02 개발자 확인, `Doc/CheckList/Project202701_sub01_DEV-00_개발자검증목록.md` A~E절 통과)
-- 롤백: 적용 전에는 파일 되돌림(Git). 적용 후에는 환경 명세 8절 정리 후 다시 구성
-- 결정자: 박소명
-
 ---
 
 ## 미결정 항목
 
-- 로그인 외 API의 429 요청 제한 대상·기준 (구 UI-20과 함께 보류. sub01에서 필요하면 다시 정함, D-017·D-022 참조. 로그인 요청 제한은 D-022로 결정)
-- [보류 계획] 구 UI-16 비교 체계 변경: 이 제품을 쓰는 설치·탐지 규칙이 있을 때 영향 건수를 보이고 사유를 받아 허용할지, 참조가 있으면 막을지 (WP-02-03 착수 전)
-- Apache POI 좌표·버전 승인 (sub01 DEV-01 착수 전)
-- 로그인 잠금 안내 문구 (검토의견, 2026-12-01 사용자 요청으로 기록, 설정 화면 구현 때 검토)
+- 로그인 외 API의 429 요청 제한 대상·기준 (UI-20 구현 시 결정, D-017·D-022 참조. 로그인 요청 제한은 D-022로 결정)
+- UI-16 비교 체계 변경: 이 제품을 쓰는 설치·탐지 규칙이 있을 때 영향 건수를 보이고 사유를 받아 허용할지, 참조가 있으면 막을지 (WP-02-03 착수 전)
+- Apache POI 좌표·버전 승인 (WP-02-04 착수 전)
+- 로그인 잠금 안내 문구 (검토의견, 2026-12-01 사용자 요청으로 기록, UI-20 설정 화면 구현 때 검토)
   - 요청: 계정이 잠기면 계정이 잠겨 일정 시간 동안 로그인할 수 없다고 안내한다.
   - 보류 사유: 잠금 안내는 실제 계정에만 나오므로 같은 ID로 N회 틀려 보면 계정이 있는지 알 수 있다. 설계서 v1.6·v1.4 UI-00("서버 인증 전 존재 여부 노출 금지", "실패는 동일 문구")과 기획안 v0.4 UI-00("오류는 일반화")에 어긋나 현재는 원래 문구(원인과 관계없이 같은 문구)를 유지한다.
   - 검토의견(수정 제안):
     1. 일반 실패 문구에 설정 값을 넣는다: "계정 또는 비밀번호를 확인해 주세요. 비밀번호를 N회 연속 틀리면 M분 동안 로그인할 수 없습니다." 잠긴 계정도 같은 문구를 보이므로 계정 존재가 드러나지 않고, 사용자는 기다릴 시간을 알 수 있다. 설계서 원칙과 충돌하지 않는다(권장).
     2. 없는 ID도 N회 틀리면 같은 잠금 안내를 보이게 한다(없는 ID의 실패 횟수를 따로 센다). 요청 문구를 그대로 쓸 수 있으나 장치가 추가된다.
   - 공통 주의: 잠긴 동안에는 비밀번호가 맞든 틀리든 같은 문구여야 한다. 문구가 다르면 잠금 중에도 비밀번호를 맞혀 볼 수 있다.
-- sub01 진행 관련 (D-033~D-035 이후)
-  - 공지 원본 5개 파일의 Git 인덱스 제거·커밋, 원격 이력 처리 (개발자 수행, D-035-1)
-  - 원본 파일 저장 위치(웹 공개 경로 밖 제한 저장소 경로, 설정 이름) (DEV-01 착수 전)
-  - 조직 범위 인가 정책 (sub01 §2.2, 운영 적용 전)
