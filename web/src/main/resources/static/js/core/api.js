@@ -64,7 +64,9 @@ export function newRequestKey() {
 /**
  * API를 호출한다.
  * @param {string} path "/api/v1/..." 형식의 같은 출처 경로
- * @param {{method?: string, body?: unknown, query?: Record<string, string|number|boolean|null|undefined>, timeoutMs?: number, signal?: AbortSignal}} options
+ * @param {{method?: string, body?: unknown, query?: Record<string, string|number|boolean|null|undefined>, timeoutMs?: number, signal?: AbortSignal, accept?: string}} options
+ *   accept를 주면 성공 응답을 Blob으로 돌려준다(파일 내려받기). 오류 응답은 JSON으로 읽어 ApiError로 바꾼다.
+ *   body가 FormData면 multipart로 그대로 보낸다(Content-Type 경계 값은 브라우저가 정한다). 그 밖은 JSON으로 보낸다.
  * @returns {Promise<any>} JSON 본문(본문이 없으면 null)
  */
 export async function apiFetch(path, options = {}) {
@@ -81,9 +83,12 @@ export async function apiFetch(path, options = {}) {
 		}
 	}
 
-	const headers = { Accept: "application/json" };
+	const binary = typeof options.accept === "string" && options.accept !== "";
+	const headers = { Accept: binary ? options.accept + ", application/json" : "application/json" };
 	let body;
-	if (options.body !== undefined) {
+	if (options.body instanceof FormData) {
+		body = options.body;
+	} else if (options.body !== undefined) {
 		headers["Content-Type"] = "application/json";
 		body = JSON.stringify(options.body);
 	}
@@ -117,6 +122,9 @@ export async function apiFetch(path, options = {}) {
 	}
 
 	const traceHeader = response.headers.get("X-Trace-Id");
+	if (binary && response.ok) {
+		return await response.blob();
+	}
 	const payload = await readJson(response);
 
 	if (response.ok) {

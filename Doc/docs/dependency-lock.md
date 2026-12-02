@@ -51,6 +51,7 @@
 | `org.flywaydb:flyway-database-postgresql` | 11.14.1 | Boot BOM (`flyway.version`) | compile | db-migration | Apache-2.0 (flyway-parent) |
 | `org.postgresql:postgresql` | 42.7.14 | Boot BOM | runtime | persistence, db-migration | BSD-2-Clause |
 | `org.springframework.boot:spring-boot-starter-test` | 4.0.10 | Boot BOM | test | web | Apache-2.0 |
+| `org.apache.poi:poi-ooxml` | 6.0.0 | 루트 `poi.version` | compile | web | Apache-2.0 (D-039-1, 2026-12-02 추가. 전이 의존성은 4.8절) |
 
 ## 4. 주요 전이 의존성 (BOM 관리 버전)
 
@@ -139,6 +140,30 @@
 - Spring Security 계열은 web에만 있다. common·persistence·db-migration·collector에는 없다(D-019).
 - 라이선스는 로컬 저장소 POM 원문의 `<licenses>`로 확인했다(6건 모두 Apache License 2.0).
 
+### 4.8 대조 결과 (2026-12-02, Apache POI 추가 후)
+
+- 근거: 개발자가 제공한 전 모듈 `dependency:tree` 출력(2026-12-02, Maven 3.9.16 명령행, maven-dependency-plugin 3.9.0). Reactor 6개 SUCCESS.
+- POI 계열은 web에만 있다. common·persistence·db-migration·collector에는 없다(D-039-1).
+- 해석된 web 전이 의존성(모두 compile):
+
+| 아티팩트 | 버전 | 경유 | 라이선스 |
+|---|---|---|---|
+| `org.apache.poi:poi`, `poi-ooxml-lite` | 6.0.0 | `poi-ooxml` | Apache-2.0 |
+| `org.apache.xmlbeans:xmlbeans` | 5.4.1 | `poi-ooxml` | Apache-2.0 |
+| `org.apache.commons:commons-compress` | 1.28.0 | `poi-ooxml` | Apache-2.0 (commons-parent) |
+| `org.apache.commons:commons-lang3` | 3.19.0 | `commons-compress` (Boot BOM 관리) | Apache-2.0 (commons-parent) |
+| `commons-io:commons-io` | 2.22.0 | `poi-ooxml` | Apache-2.0 (commons-parent) |
+| `org.apache.commons:commons-collections4` | 4.6.0 | `poi-ooxml` | Apache-2.0 (commons-parent) |
+| `commons-codec:commons-codec` | 1.19.0 | `poi` (Boot BOM 관리. POI 선언 1.23.0보다 낮음) | Apache-2.0 (commons-parent) |
+| `org.apache.commons:commons-math3` | 3.6.1 | `poi` | Apache-2.0 (commons-parent) |
+| `com.zaxxer:SparseBitSet` | 1.3 | `poi` | Apache-2.0 |
+| `com.github.virtuald:curvesapi` | 1.08 | `poi-ooxml` | BSD |
+| `org.apache.logging.log4j:log4j-api` | 2.25.5 | `poi-ooxml` (Boot BOM 관리. POI 선언 2.26.1보다 낮음, 기존 `log4j-to-slf4j`와 같은 버전) | Apache-2.0 |
+
+- Spring Boot BOM이 `commons-codec`(1.19.0)과 `log4j-api`(2.25.5)를 POI 선언보다 낮은 버전으로 맞췄다. POI가 쓰는 기본 API(인코딩·로그)라 우선 그대로 두고, 단위 테스트나 기능 시험에서 관련 오류(`NoSuchMethodError` 등)가 나면 루트 POM에서 해당 버전을 POI 선언 버전으로 올리는 안을 승인받는다.
+- `log4j-core`는 없다. POI 로그는 `log4j-to-slf4j`를 거쳐 Logback으로 간다.
+- 라이선스는 로컬 저장소 POM 원문으로 확인했다(`commons-*`는 부모 `commons-parent`의 Apache License 2.0, `curvesapi`는 BSD).
+
 ## 5. 개발자 확인 결과
 
 체크리스트 형식 정리본: `Doc/CheckList/Project202701_DEV-00_개발자검증목록.md`
@@ -154,6 +179,7 @@
 | `dependency:tree` (전 모듈) | 성공 (2026-11-27 개발자 제공 출력). 전 모듈을 4절과 대조, 차이 없음 (4.5절) |
 | `dependency:tree` (전 모듈, validation 추가 후) | 성공 (2026-12-01 개발자 제공 출력). 기록과 일치, validation 계열은 web에만 있음 (4.6절) |
 | `dependency:tree` (전 모듈, Spring Security 추가 후) | 성공 (2026-12-01 개발자 제공 출력). Spring Security 7.0.9 계열은 web에만 있음 (4.7절) |
+| `dependency:tree` (전 모듈, Apache POI 추가 후) | 성공 (2026-12-02 개발자 제공 출력). POI 6.0.0 계열은 web에만 있음, commons-codec·log4j-api는 Boot BOM 버전으로 해석 (4.8절) |
 | DB 서버 버전 | 확인 (2026-11-27 개발자 보고). PostgreSQL 18, 설계 기준과 일치 |
 | SBOM 생성 | DEV-00 범위 제외 |
 | 알려진 취약점 점검 | DEV-00 범위 제외 |
@@ -165,9 +191,9 @@
 
 | 라이브러리 | 목적 | 필요 시점 |
 |---|---|---|
-| Apache POI | xlsx 읽기·쓰기 | DEV-02 / DEV-06 |
-| Apache MINA SSHD | Linux/Unix SSH 수집 | DEV-04 / DEV-05 |
-| MetricsHub WinRM Java | Windows 수집 | DEV-05 |
+| Apache MINA SSHD | Linux/Unix SSH 수집 | 보류 계획 전용(sub01 V2.1 전 사용 안 함) |
+| MetricsHub WinRM Java | Windows 수집 | 보류 계획 전용(sub01 V2.1 전 사용 안 함) |
+| JSON Schema 검증 | 오프라인 수집 JSON 검증 | sub01 DEV-07 전 승인 |
 | RE2/J | 안전한 정규식 | DEV-08 (기획안 §3 후보) |
 
 ## 7. 변경 이력
@@ -181,3 +207,5 @@
 | 2026-12-01 | validation 추가 후 전 모듈 `dependency:tree` 대조(4.6절), 전이 의존성 4.2절 추가, 라이선스 확인, 5절 결과 추가 | D-013 |
 | 2026-12-01 | web에 `spring-boot-starter-security` 추가(3절), 6절 승인 대기 목록에서 제거. 해석 결과·라이선스는 개발자 `dependency:tree`로 확인 예정 | D-019 |
 | 2026-12-01 | Spring Security 추가 후 전 모듈 `dependency:tree` 대조(4.7절), 전이 의존성 4.2절 추가, 라이선스 확인, 5절 결과 추가 | D-019 |
+| 2026-12-02 | web에 `org.apache.poi:poi-ooxml` 6.0.0 추가(3절, 루트 `poi.version`), 4.8절 예상 전이 의존성, 6절 승인 대기 목록 갱신(POI 제거, sub01 기준 시점) | D-039-1 |
+| 2026-12-02 | POI 추가 후 전 모듈 `dependency:tree` 대조(4.8절 갱신: 해석 버전·라이선스), 5절 결과 추가 | D-039-1 |

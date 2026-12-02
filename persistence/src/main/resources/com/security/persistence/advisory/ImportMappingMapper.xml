@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  import_mapping(V004). 모든 값은 #{...} 바인딩으로 전달한다(CLAUDE.md §8.1).
+  웹 계정 권한: SELECT, INSERT(kind, header_fingerprint, version, header_texts, field_map, active, created_by, updated_by),
+  UPDATE(active, updated_at, updated_by). INSERT ... RETURNING id는 SELECT 권한으로 가능하다.
+-->
+<mapper namespace="com.security.persistence.advisory.ImportMappingMapper">
+
+	<select id="selectActive" resultType="com.security.persistence.advisory.ImportMappingRow" flushCache="true" useCache="false">
+		SELECT id, kind, header_fingerprint, version, header_texts::text AS header_texts, field_map::text AS field_map, active
+		FROM app.import_mapping
+		WHERE kind = #{kind}
+		  AND header_fingerprint = #{headerFingerprint}
+		  AND active
+	</select>
+
+	<select id="selectById" resultType="com.security.persistence.advisory.ImportMappingRow">
+		SELECT id, kind, header_fingerprint, version, header_texts::text AS header_texts, field_map::text AS field_map, active
+		FROM app.import_mapping
+		WHERE id = #{id}
+	</select>
+
+	<select id="selectMaxVersion" resultType="int" flushCache="true" useCache="false">
+		SELECT coalesce(max(version), 0)
+		FROM app.import_mapping
+		WHERE kind = #{kind}
+		  AND header_fingerprint = #{headerFingerprint}
+	</select>
+
+	<update id="deactivate">
+		UPDATE app.import_mapping
+		SET active = false,
+		    updated_at = now(),
+		    updated_by = #{actorId}
+		WHERE id = #{id}
+		  AND active
+	</update>
+
+	<select id="insert" resultType="java.util.UUID" flushCache="true" useCache="false">
+		INSERT INTO app.import_mapping (kind, header_fingerprint, version, header_texts, field_map, active, created_by, updated_by)
+		VALUES (#{kind}, #{headerFingerprint}, #{version}, #{headerTexts}, #{fieldMap}, true, #{actorId}, #{actorId})
+		RETURNING id
+	</select>
+
+</mapper>

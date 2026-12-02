@@ -106,7 +106,7 @@ java -jar db-migration\target\project202701-db-migration-0.0.1-SNAPSHOT.jar
 ```
 
 - `Read-Host`로 입력하면 비밀번호가 PowerShell 명령 이력에 남지 않는다. `$env:` 변수는 해당 PowerShell 창에서만 유효하다.
-- 기대 결과: `V001`(공통 테이블), `V002`(웹 권한)가 순서대로 적용되고 정상 종료. 다시 실행하면 추가 적용 없이 정상 종료.
+- 기대 결과: `V001`(공통 테이블), `V002`(웹 권한), `V003`(업로드 기록, DEV-01-01), `V004`(매핑·수신 행, DEV-01-02)가 순서대로 적용되고 정상 종료. 다시 실행하면 추가 적용 없이 정상 종료.
 - 확인: `SELECT installed_rank, version, description, success FROM app.flyway_schema_history ORDER BY installed_rank;`
 - 이전 계획 migration(`db/migration-legacy`, V001~V011)은 Flyway 위치에 없어 적용되지 않는다.
 - Eclipse에서 실행할 때는 Project > Clean 후 `db-migration/target/classes/db/migration`에 V001·V002만 있는지 확인한다. 이전 빌드 출력이 남아 있으면 이전 계획 파일이 함께 적용된다.
@@ -187,8 +187,8 @@ DROP ROLE IF EXISTS p27_collector;
 | `Doc/DB/Project202701_sub01_DB_데이터사전.md` | 테이블·컬럼·권한 |
 | `Doc/DB/sql/00_bootstrap.sql` | 계정(`p27_migration`, `p27_web`)·DB·스키마 초기 구성 (psql 전용) |
 | `Doc/DB/sql/01_admin_user.sql` | 기본 관리자 계정 2개 생성, migration 적용 후 1회. 비밀번호는 실행 전에 직접 기입 |
-| `Doc/DB/sql/V001__*.sql`, `V002__*.sql` | migration 문서용 사본(원본 + 머리말 4줄). **직접 실행 금지** |
-| `db-migration/src/main/resources/db/migration/` | Flyway migration. 현재 V001~V002 |
+| `Doc/DB/sql/V001__*.sql` ~ `V004__*.sql` | migration 문서용 사본(원본 + 머리말 4줄). **직접 실행 금지** |
+| `db-migration/src/main/resources/db/migration/` | Flyway migration. 현재 V001~V004 |
 | `db-migration/src/main/resources/db/migration-legacy/` | 이전 계획 migration V001~V011 보관(적용하지 않음) |
 | `Doc/CheckList/Project202701_sub01_DEV-00_개발자검증목록.md` | DEV-00 개발자 검증 목록 |
 
@@ -200,3 +200,5 @@ DROP ROLE IF EXISTS p27_collector;
 | 2026-12-02 | 계정을 새로 만드는 방식으로 변경(D-037) |
 | 2026-12-02 | 사용자 지시로 이전 계획 DB 없이 새로 구성하는 기준으로 변경(D-038): DB `project202701`, 계정 `p27_migration`·`p27_web`, migration은 기본 위치 `db/migration`. 프로필 `vuln`과 대상 DB 확인 장치 제거 |
 | 2026-12-02 | 개발자 검증 통과(VERIFIED) |
+| 2026-12-02 | V003 업로드 기록(`upload_batch`) 추가(sub01 DEV-01-01). 공지 업로드 전 시스템 설정에서 파일 저장 위치 지정 필요 |
+| 2026-12-02 | V004 공지 매핑·수신 행(`import_mapping`, `advisory_receipt`, `upload_batch` 매핑 컬럼) 추가(sub01 DEV-01-02) |
