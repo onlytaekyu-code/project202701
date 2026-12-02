@@ -3,6 +3,7 @@ package com.security.web.api.asset;
 import java.time.LocalDate;
 import java.util.UUID;
 
+import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -51,8 +52,13 @@ import jakarta.validation.constraints.Size;
  * 권한은 {@link AssetService}의 메서드 보안이 검사한다(조회 VIEWER, 변경 OPERATOR). 본문의 허용되지 않은 필드는
  * Jackson 설정(fail-on-unknown-properties)으로 400이다. 문자열 길이 상한은 요청 크기를 제한하는 1차 검사이며,
  * 업무 형식(정규화 후 길이, 주소 형식 등)은 서비스가 필드 오류로 응답한다.
+ * <p>
+ * 보류(D-033): 이전 계획(v1.4)의 화면이다. 침해예방 취약점 관리(sub01)가 같은 경로({@code /api/v1/assets})를 쓰므로
+ * {@code legacy-assets} 프로필에서만 등록한다(기본 실행에서는 경로가 없어 404). 코드는 보류 계획 재개 시 참고용으로 남긴다.
+ * sub01 자산 API를 만든 뒤에는 이 프로필을 켜면 경로가 겹쳐 기동이 실패하므로, 재개할 때 경로를 먼저 바꾼다.
  */
 @RestController
+@Profile("legacy-assets")
 @RequestMapping("/api/v1/assets")
 public class AssetApiController {
 

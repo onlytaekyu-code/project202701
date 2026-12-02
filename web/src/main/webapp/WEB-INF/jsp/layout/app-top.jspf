@@ -1,6 +1,7 @@
 <%@ page pageEncoding="UTF-8" %>
 <%--
-  로그인 후 화면의 공통 상단: 헤더(시스템명, 실행 환경, 데이터 모드, 사용자, 로그아웃), 좌측 메뉴, 본문 시작.
+  로그인 후 화면의 공통 상단: 헤더(시스템명, 실행 환경, 사용자, 로그아웃), 좌측 메뉴, 본문 시작.
+  데이터 모드(MOCK/REAL) 표시는 보류된 이전 계획의 개념이라 표시하지 않는다(D-033). 값은 LayoutModel에 남아 있다.
   필요한 값: layout(LayoutModelAdvice), pageTitle(컨트롤러). 페이지 끝에서 app-bottom.jspf를 포함한다.
   모든 출력은 c:out 또는 c:url로 이스케이프한다. 메뉴 표시는 접근 제어가 아니다(서버가 경로별로 검사).
   첫 줄의 pageEncoding 선언은 지우지 않는다. 포함(include)되는 파일은 포함하는 JSP와 별도로 인코딩을 판단하므로
@@ -12,7 +13,6 @@
 	<a class="app-header__brand" href="<c:url value='/'/>">Project202701</a>
 	<div class="app-header__context">
 		<span class="badge badge--neutral"><c:out value="${layout.environmentLabel}"/></span>
-		<span class="badge badge--mode-<c:out value='${layout.dataModeCode}'/>"><c:out value="${layout.dataModeLabel}"/></span>
 	</div>
 	<div class="app-header__user">
 		<span class="app-header__user-name"><c:out value="${layout.userDisplayName}"/></span>
@@ -25,6 +25,9 @@
 </header>
 <div class="app-body">
 	<nav class="app-nav" aria-label="주 메뉴">
+		<c:if test="${empty layout.navGroups}">
+			<p class="app-nav__empty">사용할 수 있는 메뉴가 아직 없습니다.</p>
+		</c:if>
 		<c:forEach var="group" items="${layout.navGroups}">
 			<c:if test="${not empty group.label}">
 				<p class="app-nav__group"><c:out value="${group.label}"/></p>
