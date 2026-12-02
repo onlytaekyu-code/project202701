@@ -36,3 +36,7 @@ build/
 .claude/*.local.md
 .claude/settings.local.json
 .playwright-mcp/
+
+### Office 잠금 파일 ###
+~$*
+AGENTS.md
