@@ -1036,3 +1036,105 @@ a.app-nav__link:hover {
 	min-width: 160px;
 }
 
+/* ---- sub01 공지 추출 검토(SCR-04) ---- */
+
+/* 왼쪽 목록, 오른쪽 상세. 1280px 미만에서는 위아래로 놓는다. */
+.review-layout {
+	display: grid;
+	grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+	gap: var(--space-2);
+	align-items: start;
+}
+
+@media (max-width: 1279px) {
+	.review-layout {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+
+.review-layout__detail {
+	position: sticky;
+	top: var(--space-2);
+	max-height: calc(100vh - 120px);
+	overflow: auto;
+}
+
+/* 표 안 글자 버튼(행 선택). 밑줄로 눌러 볼 수 있음을 알린다. */
+.link-button {
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--color-primary);
+	font: inherit;
+	text-align: left;
+	text-decoration: underline;
+	cursor: pointer;
+}
+
+/* 탭: 선택된 탭은 굵기와 밑줄을 함께 바꿔 색만으로 구분하지 않는다. */
+.tabs {
+	display: flex;
+	gap: var(--space-1);
+	margin: var(--space-2) 0;
+	border-bottom: 1px solid var(--color-border);
+}
+
+.tabs__tab {
+	padding: 8px 12px;
+	border: 0;
+	border-bottom: 3px solid transparent;
+	background: none;
+	color: var(--color-muted);
+	font: inherit;
+	cursor: pointer;
+}
+
+.tabs__tab[aria-selected="true"] {
+	border-bottom-color: var(--color-primary);
+	color: var(--color-ink);
+	font-weight: 700;
+}
+
+/* 원문 줄 번호(추출 근거 줄 번호와 같음). 근거 줄은 배경과 왼쪽 막대로 표시한다. */
+.source-lines {
+	margin: 0;
+	padding: var(--space-1) var(--space-1) var(--space-1) 56px;
+	max-height: 480px;
+	overflow: auto;
+	border: 1px solid var(--color-border);
+	border-radius: var(--radius);
+	background: var(--color-surface);
+	font-size: var(--font-size-small);
+	white-space: pre-wrap;
+	word-break: break-all;
+}
+
+.source-lines li {
+	padding-left: 4px;
+	border-left: 3px solid transparent;
+}
+
+.source-lines li::marker {
+	color: var(--color-muted);
+}
+
+.source-lines li.is-evidence {
+	border-left-color: var(--color-primary);
+	background: var(--color-selected);
+}
+
+/* 같은 공지 후보에서 다른 수신 행으로 옮겨 왔을 때 위치(기준월·파일·행)를 근거 줄과 같은 방식으로 표시한다. */
+.review-meta.is-moved {
+	padding: 4px 8px;
+	border-left: 3px solid var(--color-primary);
+	background: var(--color-selected);
+	color: var(--color-ink);
+}
+
+.cve-list {
+	line-height: 2;
+}
+
+.condition + .condition {
+	margin-top: 4px;
+}

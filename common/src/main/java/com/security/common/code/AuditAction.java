@@ -70,6 +70,9 @@ public enum AuditAction {
 	IMPORT_PREVIEW,
 	// sub01 업로드 원본 내려받기(SCR-06)
 	IMPORT_FILE_DOWNLOAD,
+	// sub01 공지 후보 추출(SCR-04): 건별·업로드 단위
+	ADVISORY_EXTRACT,
+	ADVISORY_EXTRACT_BATCH,
 	IMPORT_CANCEL,
 	EXPORT,
 	AUDIT_EXPORT,

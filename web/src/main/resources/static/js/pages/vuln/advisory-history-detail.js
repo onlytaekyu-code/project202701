@@ -132,6 +132,12 @@ if (page) {
 			button.addEventListener("click", () => withBusyButton(button, download));
 			actions.append(button);
 		}
+		if (canOperate && batch.status === "COMMITTED") {
+			actions.append(el("a", {
+				className: "button button--primary",
+				href: contextPath() + "/vuln/advisories/review?batchId=" + encodeURIComponent(batch.id),
+			}, "추출 검토"));
+		}
 		if (canOperate && MAPPABLE.has(batch.status)) {
 			actions.append(el("a", {
 				className: "button button--secondary",

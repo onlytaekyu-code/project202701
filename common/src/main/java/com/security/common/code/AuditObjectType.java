@@ -31,5 +31,7 @@ public enum AuditObjectType {
 	AUDIT_LOG,
 	// sub01 업로드 기록(upload_batch)
 	UPLOAD_BATCH,
+	// sub01 공지 판(advisory_revision)
+	ADVISORY_REVISION,
 	API;
 }
