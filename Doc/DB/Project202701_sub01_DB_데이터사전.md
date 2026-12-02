@@ -32,6 +32,7 @@
 | 사용자·감사 | `roles`, `users`, `user_roles`, `app_settings`, `audit_logs` | V001 | `audit_logs` append-only |
 | 공지 업로드 | `upload_batch` | V003, V004 | 삭제 없음. 업로드 시도 1건 = 1행, 같은 파일·기준월 재업로드는 `DUPLICATE` 행 |
 | 공지 적재 | `import_mapping`, `advisory_receipt` | V004 | 양식은 버전 보존, 수신 행 append-only |
+| 공지·추출 후보 | `advisory`, `advisory_revision`, `advisory_cve_candidate`, `advisory_affected_candidate` | V005 | 공지·판 삭제 없음. 후보는 초안(DRAFT) 판을 다시 추출할 때만 지우고 새로 넣는다 |
 
 ## 3. 무결성 보호 (트리거)
 
@@ -54,6 +55,9 @@
 | `audit_logs` | 전체 | `actor_user_id`, `actor_label`, `action`, `object_type`, `object_id`, `outcome`, `source_ip`, `correlation_id`, `request_key`, `detail` | - | - |
 | `upload_batch` (V003, V004) | 전체 | `kind`, `report_month`, `original_filename`, `file_size`, `file_sha256`, `storage_root`, `storage_key`, `status`, `duplicate_of`, `note`, `sheet_summary`, `request_key`, `created_by`, `updated_by` | `status`, `sheet_summary`, `revision`, `updated_at`, `updated_by`, (V004) `sheet_index`, `header_row`, `field_map`, `header_fingerprint`, `save_template`, `preview_summary`, `import_mapping_id`, `commit_request_key`, `committed_at`, `committed_by` | - |
 | `import_mapping` (V004) | 전체 | `kind`, `header_fingerprint`, `version`, `header_texts`, `field_map`, `active`, `created_by`, `updated_by` | `active`, `updated_at`, `updated_by` | - |
+| `advisory` (V005) | 전체 | `origin_receipt_id`, `created_by` | - | - |
+| `advisory_revision` (V005) | 전체 | `advisory_id`, `rev_no`, `receipt_id`, `status`, `rules_version`, `extracted_at`, `extracted_by`, `cve_count`, `candidate_count`, `affected_section`, `attachment_only`, `truncated`, `created_by`, `updated_by` | `status`, `rules_version`, `extracted_at`, `extracted_by`, `cve_count`, `candidate_count`, `affected_section`, `attachment_only`, `truncated`, `row_version`, `updated_at`, `updated_by` | - |
+| `advisory_cve_candidate`, `advisory_affected_candidate` (V005) | 전체 | 전체 | - | 전체 |
 | `advisory_receipt` (V004) | 전체 | `batch_id`, `sheet_index`, `sheet_name`, `row_no`, `status`, `exclusion_reason`, `warnings`, `tenant_name`, `registered_raw`, `registered_on`, `source`, `title`, `content`, `required_action`, `remark`, `action_detail`, `action_due_raw`, `action_due_on`, `completed_raw`, `completed_on`, `raw_cells`, `created_by` | - | - |
 
 구현 시 주의(기존과 같음):
@@ -245,6 +249,77 @@ NULL 열: `PK` 기본 키, `N` NOT NULL, `Y` NULL 허용. 제약의 정확한 �
 - 트리거: `tr_advisory_receipt_append_only`, `tr_advisory_receipt_no_truncate`
 - 완전히 빈 행은 수신 행을 만들지 않고 업로드 기록의 건수 요약(`preview_summary.emptyRows`)에만 남긴다.
 
+### advisory  (V005)
+
+공지. 처음 등록한 수신 행 1건 = 공지 1건(D-045-2). 같은 제목·출처여도 자동으로 묶지 않는다.
+
+| 컬럼 | 타입 | NULL | 기본값 | 참조 | 설명 |
+|---|---|---|---|---|---|
+| `id` | uuid | PK | `uuidv7()` |  |  |
+| `origin_receipt_id` | uuid | N |  | advisory_receipt(id) | 공지를 처음 등록한 수신 행 |
+| `created_at`, `created_by` | | N | | users(id) | |
+
+- 제약: `uq_advisory_origin_receipt`
+
+### advisory_revision  (V005)
+
+공지 판. 판마다 근거 수신 행 1건. 상태 `DRAFT`→`REVIEW_REQUIRED`→`APPROVED`, `DEFERRED`·`SUPERSEDED`(sub01 §4.4). V005는 1판(DRAFT)과 후보 추출 정보만 쓰고, 편집·승인 정보는 DEV-02-02 migration에서 추가한다.
+
+| 컬럼 | 타입 | NULL | 기본값 | 참조 | 설명 |
+|---|---|---|---|---|---|
+| `id` | uuid | PK | `uuidv7()` |  |  |
+| `advisory_id` | uuid | N |  | advisory(id) |  |
+| `rev_no` | integer | N |  |  | 판 번호(1부터) |
+| `receipt_id` | uuid | N |  | advisory_receipt(id) | 이 판의 원문. 한 수신 행은 한 판에만 쓴다 |
+| `status` | text | N | `DRAFT` |  | `DRAFT`, `REVIEW_REQUIRED`, `APPROVED`, `DEFERRED`, `SUPERSEDED` |
+| `rules_version` | text | N |  |  | 후보를 만든 추출 규칙 버전(코드 상수 `ExtractionModels.RULES_VERSION`) |
+| `extracted_at`, `extracted_by` | timestamptz, uuid | N |  | users(id) | 마지막 추출 시각·사용자 |
+| `cve_count`, `candidate_count` | integer | N |  |  | CVE 후보 수(0~500), 영향 제품 후보 수(0~300) |
+| `affected_section` | boolean | N |  |  | 본문에서 영향 제품 절(□ 영향…받는…)을 찾았는지 |
+| `attachment_only` | boolean | N |  |  | 영향 제품 절이 첨부파일만 가리킴(추가자료 필요 추천, 상태는 담당자가 바꿈) |
+| `truncated` | boolean | N |  |  | 상한을 넘어 일부만 담음 |
+| `row_version` | integer | N | 0 |  | 낙관적 잠금. 다시 추출·편집·상태 변경마다 1 증가 |
+| `created_at`, `created_by`, `updated_at`, `updated_by` | | N | | users(id) | |
+
+- 제약: `uq_advisory_revision_no`(공지·판 번호), `uq_advisory_revision_receipt`(수신 행), `ck_advisory_revision_rev_no`, `ck_advisory_revision_status`, `ck_advisory_revision_rules_version`, `ck_advisory_revision_counts`, `ck_advisory_revision_row_version`
+- 인덱스: `ix_advisory_revision_status`
+
+### advisory_cve_candidate  (V005)
+
+본문(내용)에서 정규식으로 찾은 CVE 후보. 발급 여부는 확인하지 않는다(sub01 §1.4).
+
+| 컬럼 | 타입 | NULL | 기본값 | 참조 | 설명 |
+|---|---|---|---|---|---|
+| `revision_id` | uuid | PK | | advisory_revision(id) |  |
+| `cve_id` | text | PK | |  | `CVE-YYYY-NNNN…`(대문자) |
+| `seq` | integer | N | |  | 본문에 처음 나온 순서(1부터) |
+| `occurrences` | integer | N | |  | 본문에 나온 횟수 |
+| `first_line` | integer | N | |  | 처음 나온 줄 번호(1부터) |
+
+- 제약: PK(`revision_id`, `cve_id`), `uq_advisory_cve_candidate_seq`, `ck_advisory_cve_candidate_id`, `ck_advisory_cve_candidate_numbers`
+- 인덱스: `ix_advisory_cve_candidate_cve`(CVE 검색)
+
+### advisory_affected_candidate  (V005)
+
+영향 제품·버전 후보. 원문 줄과 해석(조건 후보)을 함께 둔다. 담당자 확인·관리자 승인 전에는 판정에 쓰지 않는다(D-045).
+
+| 컬럼 | 타입 | NULL | 기본값 | 참조 | 설명 |
+|---|---|---|---|---|---|
+| `id` | uuid | PK | `uuidv7()` |  |  |
+| `revision_id` | uuid | N |  | advisory_revision(id) |  |
+| `seq` | integer | N |  |  | 원문 순서(1부터) |
+| `cve_id` | text | Y |  |  | 같은 줄의 CVE |
+| `vendor_raw`, `product_raw` | text | Y |  |  | 제조사·제품 원문(500자 이하) |
+| `affected_raw` | text | N |  |  | 영향 버전 원문 |
+| `fixed_raw` | text | Y |  |  | 해결 버전(또는 해결 방안) 원문 |
+| `fixed_version` | text | Y |  |  | 해결 버전(원문이 숫자 점 형식일 때만, 추정 금지) |
+| `form` | text | N |  |  | `TABLE`(머리글 있는 표) 또는 `KEY_VALUE`(항목 : 값) |
+| `line_no` | integer | N |  |  | 근거 줄 번호(내용 기준, 1부터) |
+| `evidence` | text | Y |  |  | 근거 줄 원문(500자 이하) |
+| `conditions` | jsonb | N |  |  | 조건 후보 배열 `[{kind, lower, lowerInclusive, upper, upperInclusive, exact, branch, flags[], raw}]`. `kind`: `RANGE`, `EXACT`, `BRANCH_ALL`, `RAW_ONLY`. `flags`: `BRANCH_ESTIMATED`, `REVIEW_REQUIRED`, `VENDOR_SPECIFIC`, `WILDCARD`, `UNPARSED` |
+
+- 제약: `uq_advisory_affected_candidate_seq`, `ck_advisory_affected_candidate_seq`, `ck_advisory_affected_candidate_cve`, `ck_advisory_affected_candidate_form`, `ck_advisory_affected_candidate_text_len`, `ck_advisory_affected_candidate_conditions`(64KB 이하)
+
 ## 6. 변경 이력
 
 | 날짜 | 내용 |
@@ -256,3 +331,4 @@ NULL 열: `PK` 기본 키, `N` NOT NULL, `Y` NULL 허용. 제약의 정확한 �
 | 2026-12-02 | V003 `upload_batch`(sub01 DEV-01-01), 권한 표 추가, `app_settings` 사용 키(`storage.root-path`) 추가 |
 | 2026-12-02 | V004 `import_mapping`·`advisory_receipt` 추가, `upload_batch` 매핑·확정 컬럼, 권한 표 갱신(sub01 DEV-01-02) |
 | 2026-12-02 | V003·V004 개발자 검증 통과(DEV-01-01·DEV-01-02) |
+| 2026-12-02 | V005 `advisory`·`advisory_revision`·`advisory_cve_candidate`·`advisory_affected_candidate` 추가, 권한 표 갱신(sub01 DEV-02-01) |

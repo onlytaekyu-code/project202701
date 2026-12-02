@@ -1,0 +1,193 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  advisory, advisory_revision, advisory_cve_candidate, advisory_affected_candidate(V005), 추출 검토 조회.
+  모든 값은 #{...} 바인딩으로 전달한다(CLAUDE.md §8.1). LIKE 값은 서비스가 LikePatterns로 escape한 값이며 ESCAPE '\'를 명시한다.
+  웹 계정 권한: advisory SELECT·INSERT, advisory_revision SELECT·INSERT·UPDATE(추출 정보 컬럼), 후보 테이블 SELECT·INSERT·DELETE.
+  추출 대상은 적재 완료(COMMITTED) 공지 업로드의 정상·후보(RECEIVED·CANDIDATE) 수신 행이다(D-045-3).
+-->
+<mapper namespace="com.security.persistence.advisory.AdvisoryExtractionMapper">
+
+	<!-- ============================================================ 수신 행 -->
+
+	<select id="selectReceipt" resultType="com.security.persistence.advisory.ReviewReceiptRow" flushCache="true" useCache="false">
+		SELECT r.id, r.batch_id, b.kind AS batch_kind, b.status AS batch_status, b.report_month, b.original_filename,
+		       r.sheet_name, r.row_no, r.status, r.warnings::text AS warnings, r.tenant_name, r.registered_raw, r.registered_on,
+		       r.source, r.title, r.content, r.required_action, r.remark, r.action_detail, r.action_due_raw, r.action_due_on,
+		       r.completed_raw, r.completed_on
+		FROM app.advisory_receipt r
+		JOIN app.upload_batch b ON b.id = r.batch_id
+		WHERE r.id = #{receiptId}
+	</select>
+
+	<select id="selectUnextractedReceiptIds" resultType="java.util.UUID" flushCache="true" useCache="false">
+		SELECT r.id
+		FROM app.advisory_receipt r
+		JOIN app.upload_batch b ON b.id = r.batch_id
+		WHERE r.batch_id = #{batchId}
+		  AND b.kind = 'ADVISORY' AND b.status = 'COMMITTED'
+		  AND r.status IN ('RECEIVED', 'CANDIDATE')
+		  AND NOT EXISTS (SELECT 1 FROM app.advisory_revision v WHERE v.receipt_id = r.id)
+		ORDER BY r.sheet_index, r.row_no
+		LIMIT #{limit}
+	</select>
+
+	<!-- 같은 공지 후보는 보여 주기만 한다(D-045-2). 제목이 없으면 호출하지 않는다. -->
+	<select id="selectSameAdvisoryCandidates" resultType="com.security.persistence.advisory.SameAdvisoryRow">
+		SELECT r.id AS receipt_id, b.report_month, b.original_filename, r.sheet_name, r.row_no, v.status AS revision_status
+		FROM app.advisory_receipt r
+		JOIN app.upload_batch b ON b.id = r.batch_id
+		LEFT JOIN app.advisory_revision v ON v.receipt_id = r.id
+		WHERE r.id &lt;&gt; #{receiptId}
+		  AND b.kind = 'ADVISORY' AND b.status = 'COMMITTED'
+		  AND r.status IN ('RECEIVED', 'CANDIDATE')
+		  AND lower(btrim(r.title)) = lower(btrim(#{title}))
+		  AND coalesce(lower(btrim(r.source)), '') = coalesce(lower(btrim(#{source,jdbcType=VARCHAR})), '')
+		ORDER BY b.report_month DESC, b.created_at DESC, r.row_no
+		LIMIT #{limit}
+	</select>
+
+	<!-- ============================================================ 공지·판 -->
+
+	<sql id="revisionColumns">
+		v.id, v.advisory_id, v.rev_no, v.receipt_id, v.status, v.rules_version, v.extracted_at,
+		u.login_id AS extracted_by_login, v.cve_count, v.candidate_count, v.affected_section, v.attachment_only,
+		v.truncated, v.row_version
+	</sql>
+
+	<select id="selectRevisionByReceipt" resultType="com.security.persistence.advisory.AdvisoryRevisionRow" flushCache="true" useCache="false">
+		SELECT <include refid="revisionColumns"/>
+		FROM app.advisory_revision v
+		JOIN app.users u ON u.id = v.extracted_by
+		WHERE v.receipt_id = #{receiptId}
+	</select>
+
+	<select id="insertAdvisory" resultType="java.util.UUID" flushCache="true" useCache="false">
+		INSERT INTO app.advisory (origin_receipt_id, created_by)
+		VALUES (#{originReceiptId}, #{actorId})
+		RETURNING id
+	</select>
+
+	<select id="insertRevision" resultType="java.util.UUID" flushCache="true" useCache="false">
+		INSERT INTO app.advisory_revision (
+			advisory_id, rev_no, receipt_id, status, rules_version, extracted_at, extracted_by, cve_count,
+			candidate_count, affected_section, attachment_only, truncated, created_by, updated_by
+		) VALUES (
+			#{advisoryId}, 1, #{receiptId}, 'DRAFT', #{rulesVersion}, now(), #{actorId}, #{cveCount},
+			#{candidateCount}, #{affectedSection}, #{attachmentOnly}, #{truncated}, #{actorId}, #{actorId}
+		)
+		RETURNING id
+	</select>
+
+	<update id="updateRevisionExtraction">
+		UPDATE app.advisory_revision
+		SET rules_version = #{rulesVersion},
+		    extracted_at = now(),
+		    extracted_by = #{actorId},
+		    cve_count = #{cveCount},
+		    candidate_count = #{candidateCount},
+		    affected_section = #{affectedSection},
+		    attachment_only = #{attachmentOnly},
+		    truncated = #{truncated},
+		    row_version = row_version + 1,
+		    updated_at = now(),
+		    updated_by = #{actorId}
+		WHERE id = #{revisionId}
+		  AND status = 'DRAFT'
+		  AND row_version = #{expectedRowVersion}
+	</update>
+
+	<!-- ============================================================ 후보 -->
+
+	<delete id="deleteCveCandidates">
+		DELETE FROM app.advisory_cve_candidate WHERE revision_id = #{revisionId}
+	</delete>
+
+	<delete id="deleteAffectedCandidates">
+		DELETE FROM app.advisory_affected_candidate WHERE revision_id = #{revisionId}
+	</delete>
+
+	<insert id="insertCveCandidates">
+		INSERT INTO app.advisory_cve_candidate (revision_id, cve_id, seq, occurrences, first_line)
+		VALUES
+		<foreach collection="rows" item="c" separator=",">
+			(#{revisionId}, #{c.cveId}, #{c.seq}, #{c.occurrences}, #{c.firstLine})
+		</foreach>
+	</insert>
+
+	<insert id="insertAffectedCandidates">
+		INSERT INTO app.advisory_affected_candidate (
+			revision_id, seq, cve_id, vendor_raw, product_raw, affected_raw, fixed_raw, fixed_version, form, line_no,
+			evidence, conditions
+		) VALUES
+		<foreach collection="rows" item="a" separator=",">
+			(#{revisionId}, #{a.seq}, #{a.cveId,jdbcType=VARCHAR}, #{a.vendorRaw,jdbcType=VARCHAR},
+			 #{a.productRaw,jdbcType=VARCHAR}, #{a.affectedRaw}, #{a.fixedRaw,jdbcType=VARCHAR},
+			 #{a.fixedVersion,jdbcType=VARCHAR}, #{a.form}, #{a.lineNo}, #{a.evidence,jdbcType=VARCHAR}, #{a.conditions})
+		</foreach>
+	</insert>
+
+	<select id="selectCveCandidates" resultType="com.security.persistence.advisory.AdvisoryCveCandidate" flushCache="true" useCache="false">
+		SELECT cve_id, seq, occurrences, first_line
+		FROM app.advisory_cve_candidate
+		WHERE revision_id = #{revisionId}
+		ORDER BY seq
+	</select>
+
+	<select id="selectAffectedCandidates" resultType="com.security.persistence.advisory.AdvisoryAffectedCandidate" flushCache="true" useCache="false">
+		SELECT seq, cve_id, vendor_raw, product_raw, affected_raw, fixed_raw, fixed_version, form, line_no, evidence,
+		       conditions::text AS conditions
+		FROM app.advisory_affected_candidate
+		WHERE revision_id = #{revisionId}
+		ORDER BY seq
+	</select>
+
+	<!-- ============================================================ 목록 -->
+
+	<sql id="reviewFrom">
+		FROM app.advisory_receipt r
+		JOIN app.upload_batch b ON b.id = r.batch_id
+		LEFT JOIN app.advisory_revision v ON v.receipt_id = r.id
+		WHERE b.kind = 'ADVISORY' AND b.status = 'COMMITTED'
+		  AND r.status IN ('RECEIVED', 'CANDIDATE')
+		<if test="batchId != null">
+			AND r.batch_id = #{batchId}
+		</if>
+		<if test="reportMonth != null">
+			AND b.report_month = #{reportMonth}
+		</if>
+		<if test="sourcePattern != null">
+			AND r.source ILIKE #{sourcePattern} ESCAPE '\'
+		</if>
+		<if test="notExtracted">
+			AND v.id IS NULL
+		</if>
+		<if test="revisionStatus != null">
+			AND v.status = #{revisionStatus}
+		</if>
+		<if test="titlePattern != null">
+			AND r.title ILIKE #{titlePattern} ESCAPE '\'
+		</if>
+		<if test="cveId != null">
+			AND EXISTS (SELECT 1 FROM app.advisory_cve_candidate c WHERE c.revision_id = v.id AND c.cve_id = #{cveId})
+		</if>
+		<if test="rowNumber != null">
+			AND r.row_no = #{rowNumber}
+		</if>
+	</sql>
+
+	<select id="countReviews" resultType="long">
+		SELECT count(*)
+		<include refid="reviewFrom"/>
+	</select>
+
+	<select id="selectReviews" resultType="com.security.persistence.advisory.ReviewListRow">
+		SELECT r.id AS receipt_id, r.batch_id, b.report_month, r.sheet_name, r.row_no, r.status AS receipt_status,
+		       left(r.title, 200) AS title, left(r.source, 100) AS source, v.id AS revision_id, v.status AS revision_status,
+		       v.cve_count, v.candidate_count, v.attachment_only, v.extracted_at
+		<include refid="reviewFrom"/>
+		ORDER BY b.report_month DESC, b.created_at DESC, r.sheet_index, r.row_no
+		LIMIT #{limit} OFFSET #{offset}
+	</select>
+
+</mapper>
