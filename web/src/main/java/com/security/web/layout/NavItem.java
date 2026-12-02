@@ -11,7 +11,7 @@ import com.security.common.code.RoleCode;
  * 메뉴 표시는 편의 기능이며 접근 제어가 아니다. 실제 권한은 {@code SecurityConfiguration}과 각 컨트롤러가 검사한다.
  * <ul>
  * <li>{@link MenuSet#VULN}: 침해예방 취약점 관리(sub01 설계서 §2.3). 단계별로 구현된 화면만 추가한다
- * (sub01 §1.2·§2.4 빈 메뉴 금지). 아직 항목이 없으며 DEV-01(V0.1)에서 공지 메뉴부터 추가한다.</li>
+ * (sub01 §1.2·§2.4 빈 메뉴 금지). DEV-01-01에서 공지 업로드와 시스템 설정(D-039-2), DEV-01-03에서 업로드 이력을 추가했다.</li>
  * <li>{@link MenuSet#ON_HOLD}: 보류된 이전 계획(설계서 v1.4 §1)의 메뉴. 화면에 표시하지 않는다(D-033).
  * 항목은 보류 계획 재개 시 참고하도록 남긴다.</li>
  * </ul>
@@ -19,7 +19,11 @@ import com.security.common.code.RoleCode;
  */
 public enum NavItem {
 
-	// 보류된 이전 계획(v1.4) 메뉴: 표시하지 않음(D-033)
+	// 침해예방 취약점 관리(sub01): 구현된 화면만
+	ADVISORY_IMPORT(MenuSet.VULN, "공지", "공지 업로드", "/vuln/advisories/import", true, RoleCode.OPERATOR),
+	ADVISORY_HISTORY(MenuSet.VULN, "공지", "업로드 이력", "/vuln/advisories/history", true, RoleCode.VIEWER),
+
+	// 보류된 이전 계획(v1.4) 메뉴: 표시하지 않음(D-033). SETTINGS는 sub01 시스템 관리로 사용(D-039-2)
 	DASHBOARD(MenuSet.ON_HOLD, null, "대시보드", "/dashboard", false, RoleCode.VIEWER),
 	ASSETS(MenuSet.ON_HOLD, null, "자산", "/assets", true, RoleCode.VIEWER),
 	INVENTORY_OS(MenuSet.ON_HOLD, "인벤토리", "OS 인벤토리", "/inventory/os", false, RoleCode.VIEWER),
@@ -34,7 +38,7 @@ public enum NavItem {
 	HISTORY(MenuSet.ON_HOLD, null, "이력", "/history", false, RoleCode.VIEWER),
 	REPORTS(MenuSet.ON_HOLD, null, "보고서", "/reports", false, RoleCode.VIEWER),
 	AUDIT(MenuSet.ON_HOLD, "관리", "감사 로그", "/admin/audit", false, RoleCode.ADMIN, RoleCode.AUDITOR),
-	SETTINGS(MenuSet.ON_HOLD, "관리", "시스템 설정", "/admin/settings", false, RoleCode.ADMIN);
+	SETTINGS(MenuSet.VULN, "관리", "시스템 설정", "/admin/settings", true, RoleCode.ADMIN);
 
 	/** 메뉴가 속한 계획. */
 	public enum MenuSet {

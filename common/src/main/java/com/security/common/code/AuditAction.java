@@ -66,6 +66,10 @@ public enum AuditAction {
 	// 엑셀·내보내기·감사 조회 (UI-18, UI-19, UI-21)
 	IMPORT_UPLOAD,
 	IMPORT_COMMIT,
+	// sub01 공지 매핑 미리보기(SCR-03): 매핑 저장·미리보기 revision 증가
+	IMPORT_PREVIEW,
+	// sub01 업로드 원본 내려받기(SCR-06)
+	IMPORT_FILE_DOWNLOAD,
 	IMPORT_CANCEL,
 	EXPORT,
 	AUDIT_EXPORT,

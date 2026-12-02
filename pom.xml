@@ -41,6 +41,8 @@
 		<java.version>25</java.version>
 		<!-- Boot BOM이 관리하지 않는 라이브러리 버전 -->
 		<mybatis-spring-boot.version>4.0.1</mybatis-spring-boot.version>
+		<!-- XLSX 읽기·쓰기 (sub01 DEV-01, D-039-1). Boot BOM이 관리하지 않는다. -->
+		<poi.version>6.0.0</poi.version>
 	</properties>
 
 	<dependencyManagement>
@@ -62,6 +64,13 @@
 				<groupId>org.mybatis.spring.boot</groupId>
 				<artifactId>mybatis-spring-boot-starter</artifactId>
 				<version>${mybatis-spring-boot.version}</version>
+			</dependency>
+
+			<!-- Apache POI OOXML (XLSX). 전이 의존성 버전은 dependency-lock.md에 기록한다 (D-039-1) -->
+			<dependency>
+				<groupId>org.apache.poi</groupId>
+				<artifactId>poi-ooxml</artifactId>
+				<version>${poi.version}</version>
 			</dependency>
 		</dependencies>
 	</dependencyManagement>
