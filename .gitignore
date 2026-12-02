@@ -36,3 +36,6 @@ build/
 .claude/*.local.md
 .claude/settings.local.json
 .playwright-mcp/
+
+### 공지 원본·운영 정보 (Git 반출 금지, sub01 §7.1, D-035) ###
+/Doc/취약점 양식/

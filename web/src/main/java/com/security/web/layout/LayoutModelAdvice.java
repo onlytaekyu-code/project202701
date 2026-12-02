@@ -85,13 +85,16 @@ public class LayoutModelAdvice {
 		return roles;
 	}
 
-	/** 같은 묶음 이름이 연속된 항목을 하나의 묶음으로 만든다(NavItem 선언 순서 유지). */
+	/**
+	 * 같은 묶음 이름이 연속된 항목을 하나의 묶음으로 만든다(NavItem 선언 순서 유지).
+	 * 보류 계획의 항목(D-033)은 넣지 않는다.
+	 */
 	private static List<NavGroup> buildMenu(Set<RoleCode> reachable, String currentPath) {
 		List<NavGroup> groups = new ArrayList<>();
 		String groupLabel = null;
 		List<NavLink> links = new ArrayList<>();
 		for (NavItem item : NavItem.values()) {
-			if (!item.visibleTo(reachable)) {
+			if (!item.shown() || !item.visibleTo(reachable)) {
 				continue;
 			}
 			if (!links.isEmpty() && (item.group() == null || !item.group().equals(groupLabel))) {
