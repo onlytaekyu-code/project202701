@@ -58,6 +58,11 @@
 			<artifactId>spring-boot-starter-security</artifactId>
 		</dependency>
 
+		<!-- 공지 XLSX 읽기 (Apache POI, sub01 DEV-01, D-039-1). 버전은 루트 dependencyManagement -->
+		<dependency>
+			<groupId>org.apache.poi</groupId>
+			<artifactId>poi-ooxml</artifactId>
+		</dependency>
 		<!-- 테스트 (JUnit, @SpringBootTest) -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>

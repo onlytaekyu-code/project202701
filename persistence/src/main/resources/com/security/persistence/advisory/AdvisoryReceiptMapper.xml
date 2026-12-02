@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  advisory_receipt(V004). 모든 값은 #{...} 바인딩으로 전달한다(CLAUDE.md §8.1).
+  웹 계정 권한: SELECT, INSERT(V004의 컬럼 목록). 수정·삭제 없음(append-only 트리거).
+  <foreach>는 행마다 22개 값을 바인딩한다. 호출 측이 한 번에 500행 이하로 나눠 넘긴다(PostgreSQL 바인딩 상한 32,767).
+-->
+<mapper namespace="com.security.persistence.advisory.AdvisoryReceiptMapper">
+
+	<insert id="insertAll">
+		INSERT INTO app.advisory_receipt (
+			batch_id, sheet_index, sheet_name, row_no, status, exclusion_reason, warnings,
+			tenant_name, registered_raw, registered_on, source, title, content, required_action, remark,
+			action_detail, action_due_raw, action_due_on, completed_raw, completed_on, raw_cells, created_by
+		) VALUES
+		<foreach collection="rows" item="r" separator=",">
+			(#{batchId}, #{r.sheetIndex}, #{r.sheetName}, #{r.rowNo}, #{r.status}, #{r.exclusionReason,jdbcType=VARCHAR},
+			 #{r.warnings},
+			 #{r.tenantName,jdbcType=VARCHAR}, #{r.registeredRaw,jdbcType=VARCHAR}, #{r.registeredOn,jdbcType=DATE},
+			 #{r.source,jdbcType=VARCHAR}, #{r.title,jdbcType=VARCHAR}, #{r.content,jdbcType=VARCHAR},
+			 #{r.requiredAction,jdbcType=VARCHAR}, #{r.remark,jdbcType=VARCHAR}, #{r.actionDetail,jdbcType=VARCHAR},
+			 #{r.actionDueRaw,jdbcType=VARCHAR}, #{r.actionDueOn,jdbcType=DATE},
+			 #{r.completedRaw,jdbcType=VARCHAR}, #{r.completedOn,jdbcType=DATE},
+			 #{r.rawCells}, #{actorId})
+		</foreach>
+	</insert>
+
+	<select id="countByBatch" resultType="int">
+		SELECT count(*) FROM app.advisory_receipt WHERE batch_id = #{batchId}
+	</select>
+
+	<sql id="receiptWhere">
+		WHERE r.batch_id = #{batchId}
+		<if test="status != null">
+			AND r.status = #{status}
+		</if>
+		<if test="warningOnly">
+			AND jsonb_array_length(r.warnings) &gt; 0
+		</if>
+	</sql>
+
+	<select id="countReceipts" resultType="long">
+		SELECT count(*)
+		FROM app.advisory_receipt r
+		<include refid="receiptWhere"/>
+	</select>
+
+	<!-- 목록 표시용으로 출처·제목·내용은 앞부분만 읽는다(전체 원문은 수신 행에 보존). -->
+	<select id="selectReceipts" resultType="com.security.persistence.advisory.AdvisoryReceiptRow">
+		SELECT r.sheet_name, r.row_no, r.status, r.exclusion_reason, r.warnings::text AS warnings,
+		       left(r.source, 200) AS source, left(r.title, 400) AS title, left(r.content, 400) AS content,
+		       left(r.registered_raw, 100) AS registered_raw
+		FROM app.advisory_receipt r
+		<include refid="receiptWhere"/>
+		ORDER BY r.sheet_index, r.row_no
+		LIMIT #{limit} OFFSET #{offset}
+	</select>
+
+</mapper>

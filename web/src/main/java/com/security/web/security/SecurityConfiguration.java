@@ -104,6 +104,8 @@ public class SecurityConfiguration {
 						.requestMatchers("/admin/audit", "/admin/audit/**").hasAnyRole("ADMIN", "AUDITOR")
 						// UI-20 시스템 설정 등 관리 화면: 관리자
 						.requestMatchers("/admin/**").hasRole("ADMIN")
+						// 시스템 설정 API(sub01 시스템 관리, D-039-2): 관리자. 서비스 메서드 보안과 이중으로 검사한다.
+						.requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
 						// 업무 화면과 API: 조회 이상. 변경 기능은 컨트롤러에서 OPERATOR/ADMIN을 다시 요구한다.
 						.anyRequest().hasRole("VIEWER"))
 				.formLogin(form -> form
