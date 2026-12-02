@@ -221,6 +221,13 @@ a.app-nav__link:hover {
 	color: var(--color-muted);
 }
 
+/* 표시할 메뉴가 없을 때(단계별 메뉴 노출, D-033) */
+.app-nav__empty {
+	margin: var(--space-2) var(--space-1);
+	color: var(--color-muted);
+	font-size: var(--font-size-small);
+}
+
 .app-main {
 	flex: 1 1 auto;
 	min-width: 0;
