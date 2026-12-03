@@ -33,5 +33,10 @@ public enum AuditObjectType {
 	UPLOAD_BATCH,
 	// sub01 공지 판(advisory_revision)
 	ADVISORY_REVISION,
+	// sub01 공지(advisory), 승인 규칙 영향 제품 행(affected_product), 제품 등록 요청, 저장한 양식(import_mapping)
+	ADVISORY,
+	AFFECTED_PRODUCT,
+	PRODUCT_REQUEST,
+	IMPORT_MAPPING,
 	API;
 }

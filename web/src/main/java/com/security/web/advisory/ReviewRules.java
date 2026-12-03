@@ -18,8 +18,9 @@ import com.security.web.advisory.AdvisoryReviewModels.ReviewQuery;
 final class ReviewRules {
 
 	static final String NOT_EXTRACTED = "NOT_EXTRACTED";
+	/** LINKED: 재수신으로 다른 공지에 연결한 행(D-052-2). 나머지는 공지의 가장 최근 판 상태(연결 행 제외). */
 	static final Set<String> STATUSES = Set.of(NOT_EXTRACTED, "DRAFT", "REVIEW_REQUIRED", "APPROVED", "DEFERRED",
-			"SUPERSEDED");
+			"SUPERSEDED", "LINKED");
 	static final int MAX_TEXT_QUERY = 100;
 	/** 엑셀 최대 행 번호. advisory_receipt.row_no 검사 제약(V004)과 같다. */
 	static final int MAX_ROW_NUMBER = 1_048_576;

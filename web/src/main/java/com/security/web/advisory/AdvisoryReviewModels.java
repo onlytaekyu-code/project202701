@@ -31,7 +31,7 @@ public final class AdvisoryReviewModels {
 	/** 목록 행. 추출 전이면 revision 관련 값이 null이다. */
 	public record ReviewItem(UUID receiptId, UUID batchId, String reportMonth, String sheetName, int rowNumber,
 			String receiptStatus, String title, String source, UUID revisionId, String revisionStatus, Integer cveCount,
-			Integer candidateCount, Boolean attachmentOnly, OffsetDateTime extractedAt) {
+			Integer candidateCount, Boolean attachmentOnly, OffsetDateTime extractedAt, Integer revNo, boolean linked) {
 	}
 
 	/** 수신 행 원문(원문 탭). 날짜는 원문과 해석 결과 중 원문을 보인다. */
@@ -68,7 +68,7 @@ public final class AdvisoryReviewModels {
 
 	/** 같은 출처·제목의 다른 수신 행(보여 주기만, D-047-2). */
 	public record SameAdvisoryView(UUID receiptId, String reportMonth, String originalFilename, String sheetName,
-			int rowNumber, String revisionStatus) {
+			int rowNumber, String revisionStatus, UUID advisoryId, UUID linkedAdvisoryId) {
 	}
 
 	/**

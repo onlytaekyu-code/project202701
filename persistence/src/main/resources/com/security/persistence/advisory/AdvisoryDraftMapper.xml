@@ -1,0 +1,302 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  공지 편집본·검토 요청·승인·재수신 연결·정정판(V007, V008). 모든 값은 #{...} 바인딩으로 전달한다(CLAUDE.md §8.1).
+  상태 변경 UPDATE는 상태와 row_version을 조건으로 하며 row_version을 1 올린다(낙관적 잠금).
+  "효력 있는 승인 규칙"은 승인판(APPROVED)의 영향 제품 행 중 효력 종료하지 않은 행이다.
+-->
+<mapper namespace="com.security.persistence.advisory.AdvisoryDraftMapper">
+
+	<!-- ============================================================ 판 -->
+
+	<sql id="reviewColumns">
+		v.id, v.advisory_id, v.rev_no, v.receipt_id, v.based_on_revision_id, v.status, v.row_version, v.rules_version,
+		v.source_input, v.review_note, v.submitted_at, su.login_id AS submitted_by_login, v.decided_at,
+		du.login_id AS decided_by_login, v.decision_note, v.defer_reason, v.linked_advisory_id,
+		la.origin_receipt_id AS linked_origin_receipt_id, v.linked_at, lu.login_id AS linked_by_login, v.candidate_changed,
+		a.origin_receipt_id, orc.status AS origin_receipt_status, orc.source AS origin_source,
+		a.internal_vulnerability_id, iv.identifier AS internal_identifier,
+		(SELECT count(*) FROM app.advisory_revision x WHERE x.linked_advisory_id = a.id) AS linked_count
+	</sql>
+
+	<sql id="reviewFrom">
+		FROM app.advisory_revision v
+		JOIN app.advisory a ON a.id = v.advisory_id
+		JOIN app.advisory_receipt orc ON orc.id = a.origin_receipt_id
+		LEFT JOIN app.advisory la ON la.id = v.linked_advisory_id
+		LEFT JOIN app.vulnerability iv ON iv.id = a.internal_vulnerability_id
+		LEFT JOIN app.users su ON su.id = v.submitted_by
+		LEFT JOIN app.users du ON du.id = v.decided_by
+		LEFT JOIN app.users lu ON lu.id = v.linked_by
+	</sql>
+
+	<select id="selectReview" resultType="com.security.persistence.advisory.DraftRows$ReviewRow" flushCache="true" useCache="false">
+		SELECT <include refid="reviewColumns"/>
+		<include refid="reviewFrom"/>
+		WHERE v.id = #{revisionId}
+	</select>
+
+	<!-- 판만 잠근다(FOR UPDATE OF v). 바깥 조인 쪽은 잠글 수 없으므로 잠금 대상을 지정한다. -->
+	<select id="selectReviewForUpdate" resultType="com.security.persistence.advisory.DraftRows$ReviewRow" flushCache="true" useCache="false">
+		SELECT <include refid="reviewColumns"/>
+		<include refid="reviewFrom"/>
+		WHERE v.id = #{revisionId}
+		FOR UPDATE OF v
+	</select>
+
+	<select id="selectFirstRevisionId" resultType="java.util.UUID" flushCache="true" useCache="false">
+		SELECT id FROM app.advisory_revision WHERE advisory_id = #{advisoryId} AND rev_no = 1
+	</select>
+
+	<select id="selectMaxRevNo" resultType="int" flushCache="true" useCache="false">
+		SELECT coalesce(max(rev_no), 0) FROM app.advisory_revision WHERE advisory_id = #{advisoryId}
+	</select>
+
+	<select id="selectApprovedRevisionId" resultType="java.util.UUID" flushCache="true" useCache="false">
+		SELECT id FROM app.advisory_revision WHERE advisory_id = #{advisoryId} AND status = 'APPROVED'
+	</select>
+
+	<select id="selectOpenRevisionId" resultType="java.util.UUID" flushCache="true" useCache="false">
+		SELECT id FROM app.advisory_revision
+		WHERE advisory_id = #{advisoryId} AND status IN ('DRAFT', 'REVIEW_REQUIRED', 'DEFERRED')
+	</select>
+
+	<update id="touchDraft">
+		UPDATE app.advisory_revision
+		SET source_input = #{sourceInput,jdbcType=VARCHAR},
+		    review_note = #{reviewNote,jdbcType=VARCHAR},
+		    candidate_changed = false,
+		    row_version = row_version + 1,
+		    updated_at = now(),
+		    updated_by = #{actorId}
+		WHERE id = #{revisionId}
+		  AND status = 'DRAFT'
+		  AND linked_advisory_id IS NULL
+		  AND row_version = #{expectedRowVersion}
+	</update>
+
+	<update id="transition">
+		UPDATE app.advisory_revision
+		SET status = #{toStatus},
+		<if test="submitted">
+		    submitted_at = now(),
+		    submitted_by = #{actorId},
+		</if>
+		<if test="decided">
+		    decided_at = now(),
+		    decided_by = #{actorId},
+		    decision_note = #{decisionNote,jdbcType=VARCHAR},
+		</if>
+		<if test="deferReason != null">
+		    defer_reason = #{deferReason},
+		</if>
+		    row_version = row_version + 1,
+		    updated_at = now(),
+		    updated_by = #{actorId}
+		WHERE id = #{revisionId}
+		  AND row_version = #{expectedRowVersion}
+		  AND linked_advisory_id IS NULL
+		  AND status IN
+		<foreach collection="fromStatuses" item="s" open="(" separator="," close=")">
+			#{s}
+		</foreach>
+	</update>
+
+	<update id="markCandidateChanged">
+		UPDATE app.advisory_revision
+		SET candidate_changed = true
+		WHERE id = #{revisionId}
+	</update>
+
+	<update id="supersedeApproved">
+		UPDATE app.advisory_revision
+		SET status = 'SUPERSEDED',
+		    row_version = row_version + 1,
+		    updated_at = now(),
+		    updated_by = #{actorId}
+		WHERE advisory_id = #{advisoryId}
+		  AND status = 'APPROVED'
+	</update>
+
+	<update id="setLink">
+		UPDATE app.advisory_revision
+		SET linked_advisory_id = #{linkedAdvisoryId},
+		    linked_at = now(),
+		    linked_by = #{actorId},
+		    row_version = row_version + 1,
+		    updated_at = now(),
+		    updated_by = #{actorId}
+		WHERE id = #{revisionId}
+		  AND rev_no = 1
+		  AND status IN ('DRAFT', 'DEFERRED')
+		  AND linked_advisory_id IS NULL
+		  AND row_version = #{expectedRowVersion}
+	</update>
+
+	<update id="clearLink">
+		UPDATE app.advisory_revision
+		SET linked_advisory_id = NULL,
+		    linked_at = NULL,
+		    linked_by = NULL,
+		    row_version = row_version + 1,
+		    updated_at = now(),
+		    updated_by = #{actorId}
+		WHERE id = #{revisionId}
+		  AND linked_advisory_id IS NOT NULL
+		  AND row_version = #{expectedRowVersion}
+	</update>
+
+	<select id="selectLinkTarget" resultType="com.security.persistence.advisory.DraftRows$LinkTargetRow" flushCache="true" useCache="false">
+		SELECT a.origin_receipt_id AS receipt_id, a.id AS advisory_id, v.id AS revision_id, v.status, v.linked_advisory_id
+		FROM app.advisory a
+		JOIN LATERAL (
+			SELECT x.id, x.status, x.linked_advisory_id
+			FROM app.advisory_revision x
+			WHERE x.advisory_id = a.id
+			ORDER BY x.rev_no DESC
+			LIMIT 1
+		) v ON true
+		WHERE a.origin_receipt_id = #{receiptId}
+	</select>
+
+	<select id="selectLinkedReceipts" resultType="com.security.persistence.advisory.DraftRows$LinkedReceiptRow" flushCache="true" useCache="false">
+		SELECT r.id AS receipt_id, v.id AS revision_id, b.report_month, b.original_filename, r.sheet_name, r.row_no,
+		       v.status, v.linked_at, u.login_id AS linked_by_login
+		FROM app.advisory_revision v
+		JOIN app.advisory_receipt r ON r.id = v.receipt_id
+		JOIN app.upload_batch b ON b.id = r.batch_id
+		JOIN app.users u ON u.id = v.linked_by
+		WHERE v.linked_advisory_id = #{advisoryId}
+		ORDER BY b.report_month DESC, v.linked_at DESC
+		LIMIT 100
+	</select>
+
+	<!-- 정정판: 추출 정보(규칙 버전·건수·표시)는 복사한 승인판 값. 원문은 공지의 처음 수신 행이다. -->
+	<select id="insertCorrection" resultType="java.util.UUID" flushCache="true" useCache="false">
+		INSERT INTO app.advisory_revision (
+			advisory_id, rev_no, based_on_revision_id, status, rules_version, extracted_at, extracted_by, cve_count,
+			candidate_count, affected_section, attachment_only, truncated, created_by, updated_by
+		)
+		SELECT #{advisoryId}, #{revNo}, b.id, 'DRAFT', b.rules_version, b.extracted_at, b.extracted_by, b.cve_count,
+		       b.candidate_count, b.affected_section, b.attachment_only, b.truncated, #{actorId}, #{actorId}
+		FROM app.advisory_revision b
+		WHERE b.id = #{basedOnRevisionId}
+		  AND b.advisory_id = #{advisoryId}
+		  AND b.status = 'APPROVED'
+		RETURNING id
+	</select>
+
+	<!-- ============================================================ 편집본 -->
+
+	<select id="selectDraft" resultType="com.security.persistence.advisory.DraftRows$DraftRow" flushCache="true" useCache="false">
+		SELECT d.revision_id, d.content::text AS content, d.base_rules_version, d.updated_at, u.login_id AS updated_by_login
+		FROM app.advisory_draft d
+		JOIN app.users u ON u.id = d.updated_by
+		WHERE d.revision_id = #{revisionId}
+	</select>
+
+	<insert id="insertDraft">
+		INSERT INTO app.advisory_draft (revision_id, content, base_rules_version, created_by, updated_by)
+		VALUES (#{revisionId}, #{content}, #{baseRulesVersion,jdbcType=VARCHAR}, #{actorId}, #{actorId})
+	</insert>
+
+	<update id="updateDraft">
+		UPDATE app.advisory_draft
+		SET content = #{content},
+		    updated_at = now(),
+		    updated_by = #{actorId}
+		WHERE revision_id = #{revisionId}
+	</update>
+
+	<!-- ============================================================ 승인 규칙 -->
+
+	<select id="selectRetiredSeqs" resultType="int" flushCache="true" useCache="false">
+		SELECT seq FROM app.affected_product WHERE revision_id = #{revisionId} AND retired_at IS NOT NULL ORDER BY seq
+	</select>
+
+	<select id="selectApprovedSignatures" resultType="com.security.persistence.advisory.DraftRows$SignatureRow" flushCache="true" useCache="false">
+		SELECT vu.identifier AS cve_id, ap.product_id, p.vendor_name || ' ' || p.product_name AS product_label,
+		       r.id AS revision_id, r.advisory_id, r.rev_no, a.origin_receipt_id, b.report_month,
+		       left(rc.title, 200) AS title, ap.condition_signature AS signature
+		FROM app.affected_product ap
+		JOIN app.advisory_revision r ON r.id = ap.revision_id AND r.status = 'APPROVED'
+		JOIN app.advisory a ON a.id = r.advisory_id
+		JOIN app.advisory_receipt rc ON rc.id = a.origin_receipt_id
+		JOIN app.upload_batch b ON b.id = rc.batch_id
+		JOIN app.product_master p ON p.id = ap.product_id
+		JOIN app.affected_product_vulnerability apv ON apv.affected_product_id = ap.id
+		JOIN app.vulnerability vu ON vu.id = apv.vulnerability_id AND vu.identifier_type = 'CVE'
+		WHERE ap.retired_at IS NULL
+		  AND r.advisory_id &lt;&gt; #{advisoryId}
+		  AND vu.identifier IN
+		<foreach collection="cveIds" item="c" open="(" separator="," close=")">#{c}</foreach>
+		  AND ap.product_id IN
+		<foreach collection="productIds" item="pid" open="(" separator="," close=")">#{pid}</foreach>
+		ORDER BY vu.identifier, ap.product_id, r.id, ap.seq
+		LIMIT 5000
+	</select>
+
+	<insert id="insertVulnerability">
+		INSERT INTO app.vulnerability (identifier, identifier_type, created_by)
+		VALUES (#{identifier}, #{identifierType}, #{actorId})
+		ON CONFLICT (identifier_type, identifier) DO NOTHING
+	</insert>
+
+	<select id="selectVulnerabilityId" resultType="java.util.UUID" flushCache="true" useCache="false">
+		SELECT id FROM app.vulnerability WHERE identifier_type = #{identifierType} AND identifier = #{identifier}
+	</select>
+
+	<select id="nextInternalNo" resultType="int" flushCache="true" useCache="false">
+		INSERT INTO app.vulnerability_internal_seq AS s (year, last_no)
+		VALUES (#{year}, 1)
+		ON CONFLICT (year) DO UPDATE SET last_no = s.last_no + 1
+		RETURNING last_no
+	</select>
+
+	<update id="setInternalVulnerability">
+		UPDATE app.advisory
+		SET internal_vulnerability_id = #{vulnerabilityId}
+		WHERE id = #{advisoryId}
+		  AND internal_vulnerability_id IS NULL
+	</update>
+
+	<select id="selectIdentifier" resultType="string" flushCache="true" useCache="false">
+		SELECT identifier FROM app.vulnerability WHERE id = #{vulnerabilityId}
+	</select>
+
+	<insert id="insertAdvisoryVulnerability">
+		INSERT INTO app.advisory_vulnerability (revision_id, vulnerability_id, origin, reason)
+		VALUES (#{revisionId}, #{vulnerabilityId}, #{origin}, #{reason,jdbcType=VARCHAR})
+	</insert>
+
+	<select id="insertAffectedProduct" resultType="java.util.UUID" flushCache="true" useCache="false">
+		INSERT INTO app.affected_product (revision_id, seq, product_id, vendor_raw, product_raw, qualifiers,
+		                                  config_check_required, fixed_version, fixed_raw, evidence_line, evidence_text,
+		                                  condition_signature, created_by)
+		VALUES (#{revisionId}, #{seq}, #{productId}, #{vendorRaw,jdbcType=VARCHAR}, #{productRaw,jdbcType=VARCHAR},
+		        #{qualifiers,jdbcType=VARCHAR}, #{configCheckRequired}, #{fixedVersion,jdbcType=VARCHAR},
+		        #{fixedRaw,jdbcType=VARCHAR}, #{evidenceLine,jdbcType=INTEGER}, #{evidenceText,jdbcType=VARCHAR},
+		        #{conditionSignature}, #{actorId})
+		RETURNING id
+	</select>
+
+	<insert id="insertAffectedProductVulnerabilities">
+		INSERT INTO app.affected_product_vulnerability (affected_product_id, vulnerability_id)
+		VALUES
+		<foreach collection="vulnerabilityIds" item="vid" separator=",">
+			(#{affectedProductId}, #{vid})
+		</foreach>
+	</insert>
+
+	<insert id="insertVersionRules">
+		INSERT INTO app.affected_version_rule (affected_product_id, seq, version_scheme, kind, lower_bound, lower_inclusive,
+		                                       upper_bound, upper_inclusive, exact_version, branch, raw_text, flags)
+		VALUES
+		<foreach collection="rows" item="r" separator=",">
+			(#{affectedProductId}, #{r.seq}, #{r.versionScheme}, #{r.kind}, #{r.lowerBound,jdbcType=VARCHAR},
+			 #{r.lowerInclusive}, #{r.upperBound,jdbcType=VARCHAR}, #{r.upperInclusive},
+			 #{r.exactVersion,jdbcType=VARCHAR}, #{r.branch,jdbcType=VARCHAR}, #{r.rawText,jdbcType=VARCHAR}, #{r.flags})
+		</foreach>
+	</insert>
+
+</mapper>

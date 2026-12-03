@@ -22,6 +22,10 @@ public class ReviewListRow {
 	private Integer candidateCount;
 	private Boolean attachmentOnly;
 	private OffsetDateTime extractedAt;
+	/** 공지의 가장 최근 판 번호(정정판이면 2 이상). 추출 전이면 null */
+	private Integer revNo;
+	/** 재수신으로 다른 공지에 연결됨(D-052-2) */
+	private Boolean linked;
 
 	public UUID getReceiptId() {
 		return receiptId;
@@ -133,6 +137,22 @@ public class ReviewListRow {
 
 	public void setExtractedAt(OffsetDateTime extractedAt) {
 		this.extractedAt = extractedAt;
+	}
+
+	public Integer getRevNo() {
+		return revNo;
+	}
+
+	public void setRevNo(Integer revNo) {
+		this.revNo = revNo;
+	}
+
+	public Boolean getLinked() {
+		return linked;
+	}
+
+	public void setLinked(Boolean linked) {
+		this.linked = linked;
 	}
 
 }

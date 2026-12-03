@@ -1138,3 +1138,107 @@ a.app-nav__link:hover {
 .condition + .condition {
 	margin-top: 4px;
 }
+
+/* ---------------------------------------------------------------- sub01 DEV-02 편집·설정(D-052) */
+
+/* 넓은 대화상자(표준 제품 등록·수정과 변경 이력). */
+.dialog--wide {
+	width: min(880px, calc(100vw - 48px));
+}
+
+/* 편집본 영향 제품 행. 행마다 테두리 상자로 나눈다. */
+.draft-product {
+	margin: 0 0 var(--space-2);
+	padding: var(--space-2);
+	border: 1px solid var(--color-border);
+	border-radius: var(--radius);
+	background: var(--color-surface);
+}
+
+.draft-product__legend {
+	padding: 0 4px;
+	font-weight: 700;
+}
+
+.draft-product__tools {
+	justify-content: flex-end;
+	margin-top: 0;
+}
+
+.draft-cves {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-1) var(--space-2);
+	margin: var(--space-1) 0;
+	padding: 0;
+	border: 0;
+}
+
+.draft-cves legend {
+	margin-bottom: 4px;
+}
+
+.draft-conditions {
+	margin-top: var(--space-1);
+}
+
+.draft-table td {
+	vertical-align: top;
+}
+
+.input--small {
+	width: 9em;
+	min-width: 0;
+}
+
+/* 오류가 있는 묶음(적용 CVE, 조건 표, 표준 제품 선택)은 왼쪽 막대로 표시한다. */
+.draft-cves[aria-invalid="true"],
+.draft-conditions[aria-invalid="true"],
+.picker__current[aria-invalid="true"],
+td[aria-invalid="true"],
+span[aria-invalid="true"] {
+	padding-left: 6px;
+	border-left: 3px solid var(--color-danger);
+}
+
+/* 표준 제품 선택기: 현재 연결, 검색, 결과 목록. */
+.picker {
+	margin-bottom: var(--space-1);
+}
+
+.picker__current {
+	margin: 0 0 4px;
+}
+
+.picker__search {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-1);
+	align-items: center;
+}
+
+.picker__search .input {
+	width: 20em;
+	max-width: 100%;
+}
+
+.picker__results {
+	margin: 4px 0 0;
+	padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
+	max-height: 200px;
+	overflow: auto;
+	border: 1px solid var(--color-border);
+	border-radius: var(--radius);
+	background: var(--color-surface);
+}
+
+/* 비교 탭: 바뀐 칸과 빠진 칸. 색만으로 구분하지 않도록 왼쪽 막대 모양을 다르게 한다. */
+.table .diff-changed {
+	border-left: 3px solid var(--color-info);
+	background: var(--color-info-bg);
+}
+
+.table .diff-removed {
+	border-left: 3px dashed var(--color-warning);
+	background: var(--color-warning-bg);
+}

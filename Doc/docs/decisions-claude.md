@@ -173,7 +173,7 @@
 - 관련: DEV-01 WP-01-01/02, 기획안 v0.4 §7·§12.2·§13, 설계서 v1.4 §5·§6, T-01, T-19, T-28, T-32, T-34
 - 충돌 내용: 기획안 v0.4 §7은 논리 테이블과 원칙(UUID, `timestamptz`, 체크 제약/참조 코드, 원본 불변, 역할별 권한)만 정하고 물리 구현 방식은 정하지 않는다. DB 명세(D-008) 9절의 migration 예시 `V1__...`와 기획안 §7의 `V001~` 표기가 다르다. 기획안 §12.2의 `docs/data-dictionary.md`는 저장소에 `docs/` 폴더가 없어 위치가 정해지지 않았다.
 - 결정:
-  1. 기본 키 UUID는 DB 기본값 `uuidv7()`(PostgreSQL 18 내장)로 생성한다.
+  1. 기본 키 UUID는 DB 기본값 `uuidv7()`(PostgreSQL 18 내장)로 생성한다. (대체: D-054, `gen_uuid_v7()`·PostgreSQL 13 이상)
   2. 업무 상태·코드 값은 `text` 컬럼 + CHECK 제약으로 저장한다(기획안 §7). PostgreSQL enum 타입은 사용하지 않는다. 허용 값은 D-012에서 정한다.
   3. migration 파일 이름은 `V001__설명.sql` 형식(기획안 §7)으로 하고 테이블 그룹별로 나눈다. 적용된 파일은 수정하지 않는다.
   4. 원본·완료 작업·감사 로그 보호와 수집기의 보정 변경 금지는 역할별 테이블·컬럼 단위 GRANT와 보호 트리거로 구현한다.
@@ -980,6 +980,113 @@
 - 검증: `Doc/CheckList/Project202701_sub01_DEV-02_개발자검증목록.md`(구현 후 작성)
 - 롤백: 착수 전 결정이므로 결정 기록 갱신
 - 결정자: 박소명
+
+## D-053 개발 DB를 개발자별 로컬 PostgreSQL 18로 구성
+
+- 날짜: 2026-12-03
+- 상태: 결정 (2026-12-03 사용자 지시: "개발 DB 192.168.56.1:5432는 현재 없어 로컬 DB로 연결해야 해. 두 명이 각자의 로컬 DB 사용", 로컬 버전은 "PG 18 추가 설치" 선택). 일부 변경: PostgreSQL 18 설치 조건(대안 1, 결정 1·검증)은 D-054로 "13 이상"으로 바뀜
+- 관련: D-008(DB 서버 부분 대체), D-038, D-051-2, CLAUDE.md §8.2·§13.2, DB 환경 명세 1·3·4·5·7·9절
+- 충돌 내용: D-008과 DB 환경 명세가 공용 개발 DB 서버 `192.168.56.1:5432`를 기준으로 한다. 이 서버는 지금 없다. 한 개발 PC(2026-12-03 점검)에는 PostgreSQL 13만 실행 중인데, migration V001·V003~V005는 PostgreSQL 18 내장 `uuidv7()`을 쓰므로 13에서는 실패한다.
+- 대안:
+  1. 각 PC에 PostgreSQL 18을 설치한다(기존 13이 있으면 그대로 두고 다른 포트에 설치)
+  2. 기존 13을 18로 교체한다
+  3. migration을 PG 13 호환으로 바꾼다(DB 계약 변경, 이미 적용된 migration 수정 금지 위반 소지)
+- 결정: 1안.
+  1. 개발자마다 자기 PC의 PostgreSQL 18에 같은 구성(DB `project202701`, 스키마 `app`, 계정 `p27_migration`·`p27_web`)을 `00_bootstrap.sql`로 따로 만든다. DB·계정 이름, migration, 권한은 D-008·D-038 그대로이며 바뀌는 것은 서버 위치뿐이다.
+  2. 접속 주소는 `localhost:<포트>`다. 포트는 PC마다 다를 수 있다(PostgreSQL 18만 있으면 5432, 다른 버전과 함께 설치하면 예: 5433). 주소·비밀번호는 저장소에 두지 않고 각자의 사용자 환경변수(`MIGRATION_DB_*`, `WEB_DB_*`, `P27_DB_DEV_URL`)로만 준다. 따라서 `application.properties`, `.mcp.json`은 바꾸지 않는다.
+  3. 로컬 DB는 `localhost`에서만 접속받도록 한다(`listen_addresses`·`pg_hba.conf` 기본값 유지). 다른 개발자 PC에서 접속하지 않는다.
+  4. 두 DB의 데이터는 공유하지 않는다. 같은 migration을 각자 적용하므로 스키마는 같고, 업무 데이터(업로드한 공지 등)는 PC마다 다르다. 개발자 검증 결과를 넘길 때는 어느 PC의 DB인지 함께 적는다.
+  5. db-dev MCP(D-051-2)는 각 PC의 `P27_DB_DEV_URL`이 그 PC의 로컬 DB를 가리킨다. 계정은 `p27_web`(읽기 최소 권한)을 쓴다.
+- 영향 범위: `Doc/DB/Project202701_sub01_DB_환경_및_계정_명세.md`. 저장소 밖: 개발 PC의 PostgreSQL 18 설치와 환경변수
+- 검증: 각 PC에서 `SELECT version();`이 18이고 `SELECT uuidv7();`이 동작, 명세 4.3 구성 확인, db-migration V001~V005 적용, web 기동·로그인(개발자 수행)
+- 롤백: 공용 개발 DB가 다시 생기면 명세의 서버 항목과 각 PC 환경변수를 그 주소로 바꾼다. 로컬 DB는 명세 8절로 정리
+- 결정자: 사용자(2026-12-03)
+
+## D-054 PostgreSQL 13 이상 호환 (uuidv7() 제거, 적용된 migration 예외 수정)
+
+- 날짜: 2026-12-03
+- 상태: 결정 (2026-12-03 사용자 지시: "18버전에서만 사용 가능한 기술은 사용하면 호환성에 문제가 생기잖아 낮은 버전에서도 호환되도록 변경해줘", 방식은 "migration 직접 수정" 선택)
+- 관련: D-011-1(대체: 기본 키 `uuidv7()`), D-053(PG 18 설치 조건 대체), D-005, D-038, CLAUDE.md §3.1·§8.2, 데이터 사전 1·4절, DB 환경 명세 1·1.2·9절
+- 충돌 내용:
+  1. migration V001·V003~V005의 기본 키 기본값 `uuidv7()`은 PostgreSQL 18 내장 함수라 그보다 낮은 버전에서는 migration이 실패한다. 점검 결과 18 전용 기능은 이것 하나뿐이다(나머지 migration·초기 구성 SQL·Mapper SQL은 13 이상에서 동작).
+  2. CLAUDE.md §8.2는 이미 적용된 migration의 수정을 금지한다. V001~V005는 다른 개발자 로컬 DB에 적용되어 있다(DEV-02-01 검증 A2, 2026-12-03).
+- 대안:
+  1. migration은 그대로 두고 PG 17 이하에서만 초기 구성 스크립트가 같은 이름의 `app.uuidv7()` 호환 함수를 만든다(checksum 불변, 기존 DB 유지)
+  2. migration을 직접 고친다(모든 개발 DB 재구성)
+- 결정: 2안(사용자 선택). §8.2의 예외로 승인한다. 공용 개발 DB가 없어지고 각자 로컬 DB를 새로 만드는 시점이라 재구성 비용이 작다.
+  1. 지원 하한: PostgreSQL 13(`gen_random_uuid()` 내장). Flyway 11.14.1 Community는 PostgreSQL 10 이상을 지원한다(`flyway-database-postgresql-11.14.1` `PostgreSQLDatabase.ensureSupported`: 9.0 미만 거부, 10 미만 유료판 권고, 18 초과 경고). 이후 migration·Mapper SQL에도 13보다 높은 버전 전용 기능을 쓰지 않는다.
+  2. V001에 `gen_uuid_v7()`(SQL 함수, `SET search_path = app, pg_temp`)를 추가한다. `gen_random_uuid()`의 앞 6바이트를 Unix epoch 밀리초로 바꾸고 version 비트를 7로 맞춘 RFC 9562 UUIDv7이다. 18 내장 `uuidv7()`과 이름을 달리해 모든 버전에서 같은 함수를 쓴다. 같은 밀리초 안의 순서는 보장하지 않는다(내장 함수와 차이). 현재 id는 정렬의 마지막 보조 키로만 쓰므로 영향이 없다.
+  3. V001·V003·V004·V005의 `DEFAULT uuidv7()` 8곳을 `DEFAULT gen_uuid_v7()`로 바꾼다.
+  4. 함수 권한(데이터 사전 1절 "일반 함수는 PUBLIC EXECUTE 회수"): V001에서 PUBLIC EXECUTE를 회수하고 V002에서 `p27_web`에 EXECUTE를 준다. 기본값 함수는 INSERT하는 계정의 권한으로 실행된다.
+  5. 각 파일 머리말에 예외 수정 사실을 적고, 문서용 사본(`Doc/DB/sql/V001~V005`)도 같이 고친다.
+  6. 기존 DB는 다시 구성한다(DB 환경 명세 1.2절: 8절 정리 → 4~6절). `flyway repair`로 checksum만 맞추지 않는다.
+  7. 전수 점검(2026-12-03 사용자 지시 "프로젝트 관련 쿼리, 문서 모두 점검"): migration V001~V005, Mapper XML 8개, `00_bootstrap.sql`, `01_admin_user.sql`, Java(문자열 SQL 없음), 현행 문서를 확인했다. 13보다 높은 버전 전용 문법·함수는 `uuidv7()` 외에 없다. 사용 기능의 최소 버전: `EXECUTE FUNCTION` 트리거 11, `hashtextextended` 11, `gen_random_uuid()` 13, pgcrypto 신뢰된 확장 13. 그 밖(`jsonb_*`, `DISTINCT ON`, `make_interval`, `pg_advisory_xact_lock`, `ILIKE ... ESCAPE`, 부분 UNIQUE 인덱스 등)은 13 이전부터 있다.
+  8. 버전별 동작 차이 1건 수정: `password_encryption` 기본값이 13은 md5, 14부터 scram-sha-256이다. `00_bootstrap.sql`이 `\password` 전에 `SET password_encryption = 'scram-sha-256'`을 지정해 버전과 관계없이 같게 저장한다. 그 밖의 차이(15부터 public 스키마 CREATE 기본 회수)는 초기 구성이 이미 PUBLIC 권한을 회수하므로 결과가 같다.
+  9. 고치지 않은 문서: 보류 계획 문서(`Doc/기획/` 기획안 v0.3·v0.4, `Doc/설계/` v1.1·v1.4)와 보관 자료(`Doc/261202/`, `db/migration-legacy`)는 보류·보관본이라 PostgreSQL 18 표기를 그대로 둔다(재개 시 다시 정함). README·dependency-lock의 2026-11-27 검증 기록은 당시 사실이라 유지하고 주석만 붙였다. sub01 설계서는 DB 버전을 정하지 않는다.
+- 영향 범위: `db-migration/.../db/migration/V001~V005`, `Doc/DB/sql/V001~V005`·`00_bootstrap.sql`·`01_admin_user.sql`(주석), 데이터 사전, DB 환경 명세, `dependency-lock.md`(주석), README 기술 표, `UploadBatchWrite.java` 주석. Java 코드·Mapper SQL 변경 없음(id는 DB 기본값). 저장소 밖: 두 개발자의 로컬 DB 재구성
+- 검증(개발자 수행, NOT_RUN): PostgreSQL 13과 18 각각 빈 DB에서 초기 구성 → db-migration V001~V005 적용·재실행 시 추가 적용 없음, `SELECT app.gen_uuid_v7();` 결과의 버전 자리가 7(`substr(id::text, 15, 1) = '7'`), `p27_web`으로 공지 업로드·추출(INSERT 기본값 실행) 정상, `p27_web`이 아닌 PUBLIC에는 EXECUTE 없음
+- 롤백: 변경 전 파일로 되돌리고 PostgreSQL 18 DB를 다시 구성(D-053 원래 결정)
+- 결정자: 사용자(2026-12-03)
+## D-055 sub01 DEV-02-02~DEV-02-04-02 구현 방침 (편집·승인·정정·효력 종료·표준 제품·설정 화면)
+
+- 날짜: 2026-12-03
+- 상태: 구현 기록 (IMPLEMENTED, 개발자 검증 대기). D-047·D-049·D-050·D-052 범위 안의 AI 설계 선택
+- 번호 변경(2026-12-03 사용자 지시): 처음 D-053으로 기록했으나 main의 D-053(개발자별 로컬 DB)·D-054(PostgreSQL 13 이상 호환)와 겹쳐 D-055로 바꿨다. 검증 목록·데이터 사전도 함께 바꿨다.
+- 관련: sub01 DEV-02, SCR-04·SCR-05·SCR-17, §4.1~§4.4·§6.1·§6.3, TC-04~06·TC-12, D-047, D-049, D-050, D-052, D-054
+- 내용:
+  1. DB(V006~V009, 새 migration만 추가하고 V001~V005는 바꾸지 않음). D-054에 따라 PostgreSQL 13 이상에서 동작하게 쓰고, 기본 키 기본값은 `gen_uuid_v7()`(V001 정의)이다. 18 전용 `uuidv7()`은 쓰지 않는다. 함수 EXECUTE 권한은 main의 V002가 `p27_web`에 준다. 그 밖에 쓴 기능(`string_agg ... ORDER BY`, `COLLATE "C"`, `ON CONFLICT`, 부분 유일 인덱스, `FOR UPDATE OF`, `jsonb_typeof`, `pg_column_size`)은 13 이전부터 있다:
+     - V006: `product_category`(8개 코드), `product_master`(고유 키 정규화 제조사+제품, 버전 비교 방식 `NUMERIC_DOTTED`·`VENDOR_DEFINED`·`UNSUPPORTED`, 숫자 점일 때만 생략 자리 `ZERO_FILL`·`AS_WRITTEN`), `product_master_history`(append-only 트리거), `product_alias`.
+     - V007: `advisory_revision`에 편집·검토·결정·재수신 연결 컬럼, `advisory_draft`(편집본 jsonb 1MB 이하), `product_request`, `vulnerability`(CVE 또는 내부 ID), `vulnerability_internal_seq`, `advisory.internal_vulnerability_id`, `advisory_vulnerability`, `affected_product`(조건 서명·재검토 표시), `affected_product_vulnerability`, `affected_version_rule`.
+     - V008: 정정판(`based_on_revision_id`, 정정판은 `receipt_id` NULL, 판 근거 CHECK), 공지당 열린 판 1개·승인판 1개 부분 유일 인덱스, `affected_product` 효력 종료 컬럼.
+     - V009: `import_mapping.template_name`.
+     - 웹 계정 권한은 컬럼 단위로 필요한 것만 준다. 문법은 소스 검토만 했고 DB 적용은 개발자.
+  2. 편집본(SCR-04 편집 탭): 1판·DRAFT·재수신 연결 안 된 판만 처음 열 때 자동 후보를 복사해 만든다(멱등). 원문 줄에 CVE가 있으면 그 CVE, 없으면 공지의 모든 CVE를 적용 CVE로 채운다(D-049-2). 표준 제품은 정규화 이름·별칭으로 사용 중 제품이 정확히 하나일 때만 미리 연결한다. 저장은 `row_version` 확인 후 편집본 갱신(DRAFT만). 다시 추출은 1판 DRAFT만 허용하고, 편집본이 있으면 `candidate_changed`를 표시해 검토 요청을 막는다(편집본 저장 시 해제).
+  3. 상태 전이: DRAFT → [검토 요청, 작업자] → REVIEW_REQUIRED → [승인 또는 반려, 관리자] → APPROVED 또는 DRAFT. 보류는 DRAFT·REVIEW_REQUIRED에서(사유 필수), 보류 해제는 DEFERRED → DRAFT. 승인 조건 검사는 검토 요청과 승인 때 같은 함수(`DraftRules.approvalErrors`)를 쓴다. 검사 항목은 다음과 같다.
+     - 근거·검토 의견, 원문 출처 없을 때 출처 입력, 수신 행이 미완성(CANDIDATE)이면 불가.
+     - 행마다 사용 중 표준 제품, 근거 줄 또는 문구, 적용 CVE(제외 CVE 불가), 조건 또는 설정 확인 필요.
+     - 원문만 조건 불가, 계열 추정·확인 필요 표시는 [확인] 필요.
+     - 숫자 점 제품은 값 형식·하한 ≤ 상한·계열 안 값 검사.
+     - 조건 종류에 맞지 않는 값 불가(DB CHECK와 같음).
+     - 제품 행 없는 공지도 승인 가능(D-052-5).
+     오류는 400 `VALIDATION_FAILED`와 필드 경로(`products[0].conditions[1].upper` 등).
+  4. 승인(관리자): 승인은 advisory lock `advisory-approve` 하나로 직렬화한다(상충 판단과 내부 ID 순번이 다른 승인과 겹치지 않게). 순서는 다음과 같다.
+     1. 승인 조건 검사.
+     2. 상충 계산.
+     3. 정정판이면 이전 승인판을 SUPERSEDED로 바꿈.
+     4. APPROVED 전이.
+     5. 규칙 저장: CVE 취약점을 upsert하고, CVE 없이 제품 행이 있으면 내부 ID를 쓴다. 내부 ID는 공지에 이미 있으면 재사용하고, 없으면 KST 연도별 순번 `P27-YYYY-NNNN`, 한 해 9999개를 넘으면 승인을 거부(DB CHECK와 서비스 검사). 그다음 제품 행, 행×취약점, 버전 조건을 저장.
+     저장 실패 시 전체 롤백.
+  5. 상충(D-052-3): 행 조건 서명 = 조건 순서와 원문 문구를 뺀 정규화 값(설정 확인 필요 포함). 같은 공지의 같은 CVE·제품 행은 OR이므로 판별로 서명을 정렬·연결해 비교한다. 다른 공지의 승인판(효력 종료 행 제외)과 다르면 상충이다. 승인 때 상충이 있으면 409 `CONFIRMATION_REQUIRED` 후 관리자 확인과 사유(결정 메모)가 있어야 승인된다. 취약점 목록의 상충 표시도 같은 규칙(SQL `string_agg ... ORDER BY ... COLLATE "C"`)이다.
+  6. 재수신 연결(D-052-2): 1판·DRAFT 또는 DEFERRED·이미 연결 안 됨·자신에게 연결된 다른 행이 없음·대상 공지가 같은 공지 후보 목록에 있음·대상이 다른 공지이고 대상 자신도 연결 행이 아님일 때만 연결한다. 연결 행은 편집·승인·다시 추출하지 않고 목록 상태 필터 `LINKED`("재수신")로 보이며 다른 상태 필터에서는 빠진다. 연결해도 판 상태는 바꾸지 않으며, [연결 취소]는 연결 정보만 지운다.
+  7. 정정(SCR-05 [수정 후보 생성], 작업자): 승인판의 `row_version`을 확인하고 열린 판이 없을 때 다음 판 번호로 DRAFT 판을 만든다. 이때 편집본은 승인판 편집본에서 효력 종료한 제품 행을 빼고 복사하고, 검토 의견은 비운다. 정정판은 원문이 공지의 처음 수신 행이므로 목록·상세는 공지의 최신 판을 보이고, 자동 후보는 1판 것을 보인다. 화면 상태 이름은 SUPERSEDED를 "이전 승인판"으로 표시한다.
+  8. 효력 종료(D-052-4): 관리자, 사유 필수, APPROVED 판의 효력 종료 안 된 행만. 삭제하지 않는다.
+  9. 표준 제품(D-050): 등록·수정은 정규화 이름 advisory lock과 유일 제약으로 중복을 막는다(409 `DUPLICATE_RESOURCE`). 버전 규칙(비교 방식·생략 자리)을 바꾸면 효력 있는 승인 규칙 수와 새 형식에 맞지 않는 규칙 수를 미리 보인다. 영향이 있으면 사유가 필수이고, 맞지 않는 규칙은 `rereview_required`로 표시하며 이력은 `SCHEME_CHANGE`다. 사용 중지해도 기존 승인 규칙은 그대로다.
+     - 별칭: 같은 제품에 같은 별칭이 있으면 409이고, 다른 사용 중 제품과 이름이 겹치면 409 `CONFIRMATION_REQUIRED` 후 확인해서 등록한다.
+     - 등록 요청: 같은 판·같은 이름의 대기 요청이 있으면 기존 요청을 돌려준다. 등록 완료는 사용 중 제품 연결과 선택적 별칭 추가, 반려는 사유 필수다.
+  10. 헤더 매핑 탭(D-052-8): 양식 목록(지문별 대표 버전), 버전 목록, 이름(100자, 제어문자 불가, 빈 값은 지움), 사용 중지, 이전 버전 다시 사용(현재 사용 중 버전을 먼저 끔). 지문별 advisory lock을 쓰고 감사는 `IMPORT_MAPPING_UPDATE`다. 추출 규칙 버전 탭은 판의 `rules_version`별 집계만 읽는다.
+  11. 영속 행 클래스: 새 Mapper 결과 행(`DraftRows`, `ProductRows`, `VulnerabilityRows`, `MappingRows`)은 공개 필드 정적 중첩 클래스로 두고 MyBatis 필드 주입을 쓴다(기존 getter/setter 행 클래스와 다름, 읽기 전용 전달 객체라 단순화). jsonb는 `::text`로 읽는다. 모든 SQL 값은 `#{}` 바인딩이고 `${}`는 쓰지 않는다. LIKE는 `LikePatterns` + `ESCAPE '\'`다.
+  12. API:
+      - 편집·검토: `GET·POST·PUT /api/v1/advisory-revisions/{id}/draft`, `POST .../{id}/submit|approve|reject|defer|reopen|link|unlink|product-requests`, `POST /api/v1/advisories/{advisoryId}/corrections`.
+      - 취약점: `GET /api/v1/vulnerabilities`(조건 q·reportMonth·source·state ACTIVE/CONFLICT/REREVIEW/ENDED·identifierType), `GET /{id}`, `GET /{id}/revisions`, `POST /api/v1/affected-products/{id}/retire`.
+      - 제품: `GET /api/v1/product-categories`, `GET /api/v1/products?q=`(작업자, 20건), `/api/v1/admin/products`·`product-aliases`·`product-requests`(관리자).
+      - 양식: `/api/v1/admin/import-mappings`, `/api/v1/admin/extraction-rules-versions`.
+      - 권한: 조회는 읽기 전용 이상, 편집·검토 요청·보류·연결·정정·등록 요청은 작업자 이상, 승인·반려·효력 종료·설정은 관리자(`/api/v1/admin/**`는 URL 수준에서도 관리자).
+  13. 화면·메뉴:
+      - 추출 검토(`/vuln/advisories/review`): 편집 탭(CVE 추가·제외 사유, 제품 행·조건 표·표준 제품 선택·등록 요청, 상충, 재수신 행, 상태별 버튼)과 비교 탭(편집본 대 자동 후보, 정정판이면 이전 승인판)을 추가했다. 같은 공지 후보 표에 [재수신으로 연결]이 생기고, 저장 안 한 편집이 있으면 이동 전에 확인한다.
+      - 취약점 목록(`/vuln/vulnerabilities`, 메뉴 "공지 > 취약점 목록"): 목록, 규칙·출처·판 이력, 효력 종료, 수정 후보 생성.
+      - 취약점 설정(`/vuln/settings`, 메뉴 "관리 > 취약점 설정", 관리자): 표준 제품·제품 별칭·등록 요청(대기 건수)·헤더 매핑·추출 규칙 버전 탭.
+      - 서버 값은 모두 `textContent`로 넣고 인라인 style은 쓰지 않는다(CSP).
+  14. 감사: `ADVISORY_DRAFT_CREATE`, `ADVISORY_DRAFT_SAVE`, `ADVISORY_SUBMIT`, `ADVISORY_APPROVE`, `ADVISORY_REJECT`, `ADVISORY_DEFER`, `ADVISORY_REOPEN`, `ADVISORY_LINK`, `ADVISORY_UNLINK`, `ADVISORY_CORRECTION_CREATE`, `VULN_RULE_RETIRE`, `PRODUCT_STATUS_CHANGE`, `PRODUCT_ALIAS_STATUS_CHANGE`, `PRODUCT_REQUEST_CREATE`, `PRODUCT_REQUEST_RESOLVE`, `IMPORT_MAPPING_UPDATE`. 대상 `ADVISORY`, `AFFECTED_PRODUCT`, `PRODUCT_REQUEST`, `IMPORT_MAPPING`. detail에는 ID·건수·상태만 넣고 공지 문구는 넣지 않는다.
+  15. 단위 테스트(AI 작성·실행, 가상 데이터): `DraftRulesTest` 18, `ProductRulesTest` 8, `NumericVersionsTest` 4, `ProductNamesTest` 3, `PageRulesTest` 4, `VulnerabilityServiceRulesTest` 4, `InternalIdentifierTest` 1(새 42개).
+- 영향 범위:
+  - migration·공통: V006~V009, common(`AuditAction`·`AuditObjectType`, `code.vuln` enum 3개).
+  - persistence: Mapper 4개(신규 3, `ImportMappingMapper` 확장), `AdvisoryExtractionMapper.xml`(최신 판·재수신 기준).
+  - web: `product`·`vulnerability`·`support` 패키지, advisory 편집·승인 서비스와 API, 화면 컨트롤러 2개, `NavItem`.
+  - 화면: JSP 3개(review 수정, 신규 2), JS 3개 신규·1개 수정, `app.css`.
+  - 문서: DB 데이터 사전, `Doc/DB/sql` 사본.
+- 검증: 단위 테스트 AI 실행 `mvn -o -pl web -am test` 164개 통과(실패 0, 건너뜀 0). Mapper XML 구문, 인터페이스-XML id 대응, `${}` 미사용, resultType 클래스 존재는 AI가 정적으로 확인했다. 앱 기동·DB 적용·화면 동작은 NOT_RUN(개발자 수행 예정): `Doc/CheckList/Project202701_sub01_DEV-02_개발자검증목록.md`. 별도 취약점 점검 DEFERRED
+- 롤백: 코드 되돌림. V006~V009 적용 후에는 새 migration으로 되돌린다(승인 규칙·감사 연결 데이터는 삭제하지 않음)
+- 결정자: Claude Code(세부 구현)
 
 ---
 

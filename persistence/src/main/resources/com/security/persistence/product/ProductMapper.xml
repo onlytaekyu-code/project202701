@@ -1,0 +1,357 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  product_category, product_master, product_master_history, product_alias(V006), product_request(V007).
+  모든 값은 #{...} 바인딩으로 전달한다(CLAUDE.md §8.1). LIKE 값은 서비스가 LikePatterns로 escape한 값이며 ESCAPE '\'를 명시한다.
+  "효력 있는 승인 규칙"은 승인판(APPROVED)의 영향 제품 행 중 효력 종료(retired_at)하지 않은 행이다.
+-->
+<mapper namespace="com.security.persistence.product.ProductMapper">
+
+	<!-- ============================================================ 분류 -->
+
+	<select id="selectCategories" resultType="com.security.persistence.product.ProductRows$CategoryRow">
+		SELECT code, label, active, sort_order
+		FROM app.product_category
+		ORDER BY sort_order, code
+	</select>
+
+	<!-- ============================================================ 표준 제품 -->
+
+	<sql id="productColumns">
+		p.id, p.vendor_name, p.product_name, p.vendor_norm, p.product_norm, p.category_code, c.label AS category_label,
+		p.version_scheme, p.omitted_component, p.cpe, p.purl, p.status, p.row_version, p.updated_at,
+		u.login_id AS updated_by_login,
+		(SELECT count(*) FROM app.product_alias a WHERE a.product_id = p.id AND a.status = 'ACTIVE') AS alias_count,
+		(SELECT count(*) FROM app.affected_product ap
+		   JOIN app.advisory_revision r ON r.id = ap.revision_id AND r.status = 'APPROVED'
+		  WHERE ap.product_id = p.id AND ap.retired_at IS NULL) AS rule_count
+	</sql>
+
+	<sql id="productFrom">
+		FROM app.product_master p
+		JOIN app.product_category c ON c.code = p.category_code
+		JOIN app.users u ON u.id = p.updated_by
+	</sql>
+
+	<sql id="productWhere">
+		<where>
+			<if test="namePattern != null">
+				(p.vendor_name ILIKE #{namePattern} ESCAPE '\' OR p.product_name ILIKE #{namePattern} ESCAPE '\'
+				 OR EXISTS (SELECT 1 FROM app.product_alias a WHERE a.product_id = p.id AND a.status = 'ACTIVE'
+				            AND (a.vendor_alias ILIKE #{namePattern} ESCAPE '\' OR a.product_alias ILIKE #{namePattern} ESCAPE '\')))
+			</if>
+			<if test="categoryCode != null">
+				AND p.category_code = #{categoryCode}
+			</if>
+			<if test="status != null">
+				AND p.status = #{status}
+			</if>
+		</where>
+	</sql>
+
+	<select id="countProducts" resultType="long">
+		SELECT count(*)
+		FROM app.product_master p
+		<include refid="productWhere"/>
+	</select>
+
+	<select id="selectProducts" resultType="com.security.persistence.product.ProductRows$ProductRow">
+		SELECT <include refid="productColumns"/>
+		<include refid="productFrom"/>
+		<include refid="productWhere"/>
+		ORDER BY p.vendor_norm, p.product_norm, p.id
+		LIMIT #{limit} OFFSET #{offset}
+	</select>
+
+	<select id="selectProduct" resultType="com.security.persistence.product.ProductRows$ProductRow" flushCache="true" useCache="false">
+		SELECT <include refid="productColumns"/>
+		<include refid="productFrom"/>
+		WHERE p.id = #{id}
+	</select>
+
+	<select id="selectProductForUpdate" resultType="com.security.persistence.product.ProductRows$ProductRow" flushCache="true" useCache="false">
+		SELECT p.id, p.vendor_name, p.product_name, p.vendor_norm, p.product_norm, p.category_code, p.version_scheme,
+		       p.omitted_component, p.cpe, p.purl, p.status, p.row_version
+		FROM app.product_master p
+		WHERE p.id = #{id}
+		FOR UPDATE
+	</select>
+
+	<select id="selectProductByNorm" resultType="com.security.persistence.product.ProductRows$ProductRow" flushCache="true" useCache="false">
+		SELECT p.id, p.vendor_name, p.product_name, p.status
+		FROM app.product_master p
+		WHERE p.vendor_norm = #{vendorNorm}
+		  AND p.product_norm = #{productNorm}
+		<if test="excludeId != null">
+		  AND p.id &lt;&gt; #{excludeId}
+		</if>
+	</select>
+
+	<select id="insertProduct" resultType="java.util.UUID" flushCache="true" useCache="false">
+		INSERT INTO app.product_master (vendor_name, product_name, vendor_norm, product_norm, category_code, version_scheme,
+		                                omitted_component, cpe, purl, created_by, updated_by)
+		VALUES (#{vendorName}, #{productName}, #{vendorNorm}, #{productNorm}, #{categoryCode}, #{versionScheme},
+		        #{omittedComponent,jdbcType=VARCHAR}, #{cpe,jdbcType=VARCHAR}, #{purl,jdbcType=VARCHAR}, #{actorId}, #{actorId})
+		RETURNING id
+	</select>
+
+	<update id="updateProduct">
+		UPDATE app.product_master
+		SET vendor_name = #{vendorName},
+		    product_name = #{productName},
+		    vendor_norm = #{vendorNorm},
+		    product_norm = #{productNorm},
+		    category_code = #{categoryCode},
+		    version_scheme = #{versionScheme},
+		    omitted_component = #{omittedComponent,jdbcType=VARCHAR},
+		    cpe = #{cpe,jdbcType=VARCHAR},
+		    purl = #{purl,jdbcType=VARCHAR},
+		    row_version = row_version + 1,
+		    updated_at = now(),
+		    updated_by = #{actorId}
+		WHERE id = #{id}
+		  AND row_version = #{expectedRowVersion}
+	</update>
+
+	<update id="updateProductStatus">
+		UPDATE app.product_master
+		SET status = #{status},
+		    row_version = row_version + 1,
+		    updated_at = now(),
+		    updated_by = #{actorId}
+		WHERE id = #{id}
+		  AND row_version = #{expectedRowVersion}
+		  AND status &lt;&gt; #{status}
+	</update>
+
+	<insert id="insertHistory">
+		INSERT INTO app.product_master_history (product_id, change_type, before_value, after_value, reason,
+		                                        affected_rule_count, rereview_rule_count, changed_by)
+		VALUES (#{productId}, #{changeType}, #{beforeValue,jdbcType=OTHER}, #{afterValue}, #{reason,jdbcType=VARCHAR},
+		        #{affectedRuleCount}, #{rereviewRuleCount}, #{actorId})
+	</insert>
+
+	<select id="selectHistory" resultType="com.security.persistence.product.ProductRows$HistoryRow" flushCache="true" useCache="false">
+		SELECT h.id, h.change_type, h.before_value::text AS before_value, h.after_value::text AS after_value, h.reason,
+		       h.affected_rule_count, h.rereview_rule_count, u.login_id AS changed_by_login, h.changed_at
+		FROM app.product_master_history h
+		JOIN app.users u ON u.id = h.changed_by
+		WHERE h.product_id = #{productId}
+		ORDER BY h.changed_at DESC, h.id DESC
+		LIMIT #{limit}
+	</select>
+
+	<select id="selectActiveRuleValues" resultType="com.security.persistence.product.ProductRows$RuleValueRow" flushCache="true" useCache="false">
+		SELECT ap.id AS affected_product_id, vr.lower_bound, vr.upper_bound, vr.exact_version, vr.branch
+		FROM app.affected_product ap
+		JOIN app.advisory_revision r ON r.id = ap.revision_id AND r.status = 'APPROVED'
+		LEFT JOIN app.affected_version_rule vr ON vr.affected_product_id = ap.id
+		WHERE ap.product_id = #{productId}
+		  AND ap.retired_at IS NULL
+		ORDER BY ap.id, vr.seq
+	</select>
+
+	<update id="markRereview">
+		UPDATE app.affected_product
+		SET rereview_required = true,
+		    rereview_marked_at = now()
+		WHERE NOT rereview_required
+		  AND id IN
+		<foreach collection="ids" item="id" open="(" separator="," close=")">
+			#{id}
+		</foreach>
+	</update>
+
+	<select id="lookupProducts" resultType="com.security.persistence.product.ProductRows$MatchRow" flushCache="true" useCache="false">
+		SELECT p.id, p.vendor_name, p.product_name, p.status, p.version_scheme,
+		       CASE WHEN p.vendor_name ILIKE #{namePattern} ESCAPE '\' OR p.product_name ILIKE #{namePattern} ESCAPE '\'
+		            THEN 'PRODUCT' ELSE 'ALIAS' END AS matched_by
+		FROM app.product_master p
+		WHERE p.status = 'ACTIVE'
+		  AND (p.vendor_name ILIKE #{namePattern} ESCAPE '\' OR p.product_name ILIKE #{namePattern} ESCAPE '\'
+		       OR EXISTS (SELECT 1 FROM app.product_alias a WHERE a.product_id = p.id AND a.status = 'ACTIVE'
+		                  AND (a.vendor_alias ILIKE #{namePattern} ESCAPE '\' OR a.product_alias ILIKE #{namePattern} ESCAPE '\')))
+		ORDER BY p.vendor_norm, p.product_norm, p.id
+		LIMIT #{limit}
+	</select>
+
+	<select id="selectMatches" resultType="com.security.persistence.product.ProductRows$MatchRow" flushCache="true" useCache="false">
+		SELECT p.id, p.vendor_name, p.product_name, p.status, p.version_scheme, 'PRODUCT' AS matched_by
+		FROM app.product_master p
+		WHERE p.product_norm = #{productNorm}
+		<if test="vendorNorm != ''">
+		  AND p.vendor_norm = #{vendorNorm}
+		</if>
+		UNION
+		SELECT p.id, p.vendor_name, p.product_name, p.status, p.version_scheme, 'ALIAS' AS matched_by
+		FROM app.product_alias a
+		JOIN app.product_master p ON p.id = a.product_id
+		WHERE a.status = 'ACTIVE'
+		  AND a.product_alias_norm = #{productNorm}
+		  AND a.vendor_alias_norm = #{vendorNorm}
+		ORDER BY 2, 3, 1
+		LIMIT 20
+	</select>
+
+	<select id="selectProductsByIds" resultType="com.security.persistence.product.ProductRows$ProductRow" flushCache="true" useCache="false">
+		SELECT p.id, p.vendor_name, p.product_name, p.category_code, p.version_scheme, p.omitted_component, p.status, p.row_version
+		FROM app.product_master p
+		WHERE p.id IN
+		<foreach collection="ids" item="id" open="(" separator="," close=")">
+			#{id}
+		</foreach>
+	</select>
+
+	<!-- ============================================================ 별칭 -->
+
+	<sql id="aliasWhere">
+		<where>
+			<if test="productId != null">
+				a.product_id = #{productId}
+			</if>
+			<if test="namePattern != null">
+				AND (a.vendor_alias ILIKE #{namePattern} ESCAPE '\' OR a.product_alias ILIKE #{namePattern} ESCAPE '\'
+				     OR p.vendor_name ILIKE #{namePattern} ESCAPE '\' OR p.product_name ILIKE #{namePattern} ESCAPE '\')
+			</if>
+			<if test="status != null">
+				AND a.status = #{status}
+			</if>
+		</where>
+	</sql>
+
+	<sql id="aliasColumns">
+		a.id, a.product_id, p.vendor_name AS product_vendor_name, p.product_name, p.status AS product_status,
+		a.vendor_alias, a.product_alias, a.vendor_alias_norm, a.product_alias_norm, a.status, a.row_version, a.updated_at,
+		u.login_id AS updated_by_login,
+		(SELECT count(DISTINCT o.product_id) FROM app.product_alias o
+		  JOIN app.product_master op ON op.id = o.product_id AND op.status = 'ACTIVE'
+		  WHERE o.status = 'ACTIVE' AND o.product_id &lt;&gt; a.product_id
+		    AND o.vendor_alias_norm = a.vendor_alias_norm AND o.product_alias_norm = a.product_alias_norm) AS conflict_count
+	</sql>
+
+	<select id="countAliases" resultType="long">
+		SELECT count(*)
+		FROM app.product_alias a
+		JOIN app.product_master p ON p.id = a.product_id
+		<include refid="aliasWhere"/>
+	</select>
+
+	<select id="selectAliases" resultType="com.security.persistence.product.ProductRows$AliasRow">
+		SELECT <include refid="aliasColumns"/>
+		FROM app.product_alias a
+		JOIN app.product_master p ON p.id = a.product_id
+		JOIN app.users u ON u.id = a.updated_by
+		<include refid="aliasWhere"/>
+		ORDER BY a.product_alias_norm, a.vendor_alias_norm, a.id
+		LIMIT #{limit} OFFSET #{offset}
+	</select>
+
+	<select id="selectAlias" resultType="com.security.persistence.product.ProductRows$AliasRow" flushCache="true" useCache="false">
+		SELECT <include refid="aliasColumns"/>
+		FROM app.product_alias a
+		JOIN app.product_master p ON p.id = a.product_id
+		JOIN app.users u ON u.id = a.updated_by
+		WHERE a.id = #{id}
+	</select>
+
+	<select id="selectAliasByNorm" resultType="com.security.persistence.product.ProductRows$AliasRow" flushCache="true" useCache="false">
+		SELECT a.id, a.product_id, a.status, a.row_version
+		FROM app.product_alias a
+		WHERE a.product_id = #{productId}
+		  AND a.vendor_alias_norm = #{vendorAliasNorm}
+		  AND a.product_alias_norm = #{productAliasNorm}
+	</select>
+
+	<select id="insertAlias" resultType="java.util.UUID" flushCache="true" useCache="false">
+		INSERT INTO app.product_alias (product_id, vendor_alias, product_alias, vendor_alias_norm, product_alias_norm,
+		                               created_by, updated_by)
+		VALUES (#{productId}, #{vendorAlias}, #{productAlias}, #{vendorAliasNorm}, #{productAliasNorm}, #{actorId}, #{actorId})
+		RETURNING id
+	</select>
+
+	<update id="updateAliasStatus">
+		UPDATE app.product_alias
+		SET status = #{status},
+		    row_version = row_version + 1,
+		    updated_at = now(),
+		    updated_by = #{actorId}
+		WHERE id = #{id}
+		  AND row_version = #{expectedRowVersion}
+		  AND status &lt;&gt; #{status}
+	</update>
+
+	<!-- ============================================================ 등록 요청 -->
+
+	<select id="insertRequest" resultType="java.util.UUID" flushCache="true" useCache="false">
+		INSERT INTO app.product_request (revision_id, vendor_raw, product_raw, note, requested_by)
+		VALUES (#{revisionId,jdbcType=OTHER}, #{vendorRaw,jdbcType=VARCHAR}, #{productRaw}, #{note,jdbcType=VARCHAR}, #{actorId})
+		RETURNING id
+	</select>
+
+	<select id="countRequests" resultType="long">
+		SELECT count(*)
+		FROM app.product_request q
+		<where>
+			<if test="status != null">q.status = #{status}</if>
+		</where>
+	</select>
+
+	<sql id="requestColumns">
+		q.id, q.revision_id, coalesce(v.receipt_id, a.origin_receipt_id) AS receipt_id, b.report_month, rc.row_no,
+		q.vendor_raw, q.product_raw, q.note, q.status, q.product_id,
+		CASE WHEN p.id IS NULL THEN NULL ELSE p.vendor_name || ' ' || p.product_name END AS product_label,
+		q.resolve_note, ru.login_id AS requested_by_login, q.requested_at, su.login_id AS resolved_by_login, q.resolved_at,
+		q.row_version
+	</sql>
+
+	<sql id="requestFrom">
+		FROM app.product_request q
+		LEFT JOIN app.advisory_revision v ON v.id = q.revision_id
+		LEFT JOIN app.advisory a ON a.id = v.advisory_id
+		LEFT JOIN app.advisory_receipt rc ON rc.id = coalesce(v.receipt_id, a.origin_receipt_id)
+		LEFT JOIN app.upload_batch b ON b.id = rc.batch_id
+		LEFT JOIN app.product_master p ON p.id = q.product_id
+		JOIN app.users ru ON ru.id = q.requested_by
+		LEFT JOIN app.users su ON su.id = q.resolved_by
+	</sql>
+
+	<select id="selectRequests" resultType="com.security.persistence.product.ProductRows$RequestRow">
+		SELECT <include refid="requestColumns"/>
+		<include refid="requestFrom"/>
+		<where>
+			<if test="status != null">q.status = #{status}</if>
+		</where>
+		ORDER BY q.requested_at DESC, q.id DESC
+		LIMIT #{limit} OFFSET #{offset}
+	</select>
+
+	<select id="selectRequest" resultType="com.security.persistence.product.ProductRows$RequestRow" flushCache="true" useCache="false">
+		SELECT <include refid="requestColumns"/>
+		<include refid="requestFrom"/>
+		WHERE q.id = #{id}
+	</select>
+
+	<select id="selectPendingRequest" resultType="java.util.UUID" flushCache="true" useCache="false">
+		SELECT q.id
+		FROM app.product_request q
+		WHERE q.status = 'PENDING'
+		  AND q.revision_id IS NOT DISTINCT FROM #{revisionId,jdbcType=OTHER}
+		  AND q.vendor_raw IS NOT DISTINCT FROM #{vendorRaw,jdbcType=VARCHAR}
+		  AND q.product_raw = #{productRaw}
+		LIMIT 1
+	</select>
+
+	<update id="resolveRequest">
+		UPDATE app.product_request
+		SET status = #{status},
+		    product_id = #{productId,jdbcType=OTHER},
+		    resolve_note = #{resolveNote,jdbcType=VARCHAR},
+		    resolved_by = #{actorId},
+		    resolved_at = now(),
+		    row_version = row_version + 1
+		WHERE id = #{id}
+		  AND row_version = #{expectedRowVersion}
+		  AND status = 'PENDING'
+	</update>
+
+</mapper>
