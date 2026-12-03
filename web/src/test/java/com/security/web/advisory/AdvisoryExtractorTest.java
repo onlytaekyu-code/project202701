@@ -15,7 +15,7 @@ import com.security.web.advisory.ExtractionModels.ExtractionResult;
 import com.security.web.advisory.ExtractionModels.VersionCondition;
 
 /**
- * 공지 후보 추출: CVE, 영향 제품 줄(표·항목 : 값), 계열 추정, 첨부 안내(D-045-4·11). 본문은 모두 가상 문구다.
+ * 공지 후보 추출: CVE, 영향 제품 줄(표·항목 : 값), 계열 추정, 첨부 안내(D-047-4·11). 본문은 모두 가상 문구다.
  */
 class AdvisoryExtractorTest {
 

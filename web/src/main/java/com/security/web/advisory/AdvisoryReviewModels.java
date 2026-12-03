@@ -5,7 +5,7 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * 공지 추출 검토 API 입출력(sub01 DEV-02-01, SCR-04, D-045). 후보는 모두 "자동 추출 후보"이며 판정에 쓰지 않는다.
+ * 공지 추출 검토 API 입출력(sub01 DEV-02-01, SCR-04, D-047). 후보는 모두 "자동 추출 후보"이며 판정에 쓰지 않는다.
  */
 public final class AdvisoryReviewModels {
 
@@ -66,7 +66,7 @@ public final class AdvisoryReviewModels {
 			String fixedVersion, String form, int lineNo, String evidence, List<ConditionView> conditions) {
 	}
 
-	/** 같은 출처·제목의 다른 수신 행(보여 주기만, D-045-2). */
+	/** 같은 출처·제목의 다른 수신 행(보여 주기만, D-047-2). */
 	public record SameAdvisoryView(UUID receiptId, String reportMonth, String originalFilename, String sheetName,
 			int rowNumber, String revisionStatus) {
 	}

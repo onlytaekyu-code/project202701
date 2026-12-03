@@ -52,7 +52,7 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * 공지 등록과 후보 추출, 추출 검토 조회(sub01 DEV-02-01, SCR-04, D-045). 모든 기능은 작업자 이상(D-045-8).
+ * 공지 등록과 후보 추출, 추출 검토 조회(sub01 DEV-02-01, SCR-04, D-047). 모든 기능은 작업자 이상(D-047-8).
  * <ul>
  * <li>대상: 적재 완료 업로드의 정상·후보 수신 행. 수신 행 1건 = 공지 1건(1판, DRAFT).</li>
  * <li>후보 추출은 멱등이다. 이미 추출한 행은 기존 결과를 돌려주고, 다시 추출은 초안(DRAFT) 판만 row_version을 확인한 뒤 후보를 바꾼다.
@@ -252,7 +252,7 @@ public class AdvisoryReviewService {
 		return receipt;
 	}
 
-	/** 적재 완료 업로드의 정상·후보 행만 추출한다. 제외 행은 공지로 등록하지 않는다(D-045-3). */
+	/** 적재 완료 업로드의 정상·후보 행만 추출한다. 제외 행은 공지로 등록하지 않는다(D-047-3). */
 	private static void requireExtractable(ReviewReceiptRow receipt) {
 		if (!"COMMITTED".equals(receipt.getBatchStatus()) || !EXTRACTABLE_RECEIPTS.contains(receipt.getStatus())) {
 			throw new BusinessException(ErrorCode.STATE_CONFLICT, "receipt not extractable");

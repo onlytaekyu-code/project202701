@@ -4,7 +4,7 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * 공지 추출 결과(sub01 DEV-02-01, SCR-04, D-045). 모두 "후보"이며 담당자 확인·관리자 승인 전에는 판정에 쓰지 않는다.
+ * 공지 추출 결과(sub01 DEV-02-01, SCR-04, D-047). 모두 "후보"이며 담당자 확인·관리자 승인 전에는 판정에 쓰지 않는다.
  */
 public final class ExtractionModels {
 

@@ -13,7 +13,7 @@ import com.security.web.advisory.ExtractionModels.PhraseResult;
 import com.security.web.advisory.ExtractionModels.VersionCondition;
 
 /**
- * 버전 문구 해석(D-045-11). 값은 모두 가상 문구다.
+ * 버전 문구 해석(D-047-11). 값은 모두 가상 문구다.
  */
 class VersionPhraseParserTest {
 

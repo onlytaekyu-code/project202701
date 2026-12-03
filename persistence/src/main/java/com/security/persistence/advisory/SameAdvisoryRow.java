@@ -3,7 +3,7 @@ package com.security.persistence.advisory;
 import java.util.UUID;
 
 /**
- * 같은 출처·제목의 다른 수신 행(같은 공지 후보, D-045-2). 보여 주기만 한다.
+ * 같은 출처·제목의 다른 수신 행(같은 공지 후보, D-047-2). 보여 주기만 한다.
  */
 public class SameAdvisoryRow {
 

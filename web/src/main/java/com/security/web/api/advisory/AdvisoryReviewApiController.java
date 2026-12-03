@@ -28,14 +28,14 @@ import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 
 /**
- * 공지 추출 검토 API(sub01 SCR-04, DEV-02-01, D-045). 작업자 이상(서비스 메서드 보안).
+ * 공지 추출 검토 API(sub01 SCR-04, DEV-02-01, D-047). 작업자 이상(서비스 메서드 보안).
  * <ul>
  * <li>GET /api/v1/advisory-reviews?reportMonth=&amp;source=&amp;status=&amp;q=&amp;batchId=&amp;page=&amp;size=: 추출 검토 목록</li>
  * <li>GET /api/v1/advisory-reviews/{receiptId}: 원문·공지 판·CVE·영향 제품 후보·같은 공지 후보</li>
  * <li>POST /api/v1/advisory-reviews/{receiptId}/extract: 후보 추출. 새로 등록 201, 이미 등록 200(다시 추출은 rerun과 row_version)</li>
  * <li>POST /api/v1/advisory-imports/{batchId}/extract: 업로드 단위 일괄 추출(아직 등록하지 않은 행만)</li>
  * </ul>
- * 설계서의 {@code POST /advisories/{id}/extract}는 공지 등록 전 수신 행 기준으로 부르므로 수신 행 ID를 쓴다(D-046).
+ * 설계서의 {@code POST /advisories/{id}/extract}는 공지 등록 전 수신 행 기준으로 부르므로 수신 행 ID를 쓴다(D-048).
  */
 @RestController
 @Validated
