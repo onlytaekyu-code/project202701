@@ -10,6 +10,7 @@ import org.apache.ibatis.annotations.Param;
 import com.security.persistence.advisory.DraftRows.DraftRow;
 import com.security.persistence.advisory.DraftRows.LinkTargetRow;
 import com.security.persistence.advisory.DraftRows.LinkedReceiptRow;
+import com.security.persistence.advisory.DraftRows.ReviewRequestRow;
 import com.security.persistence.advisory.DraftRows.ReviewRow;
 import com.security.persistence.advisory.DraftRows.SignatureRow;
 import com.security.persistence.type.JsonbValue;
@@ -27,6 +28,12 @@ public interface AdvisoryDraftMapper {
 
 	/** 판 잠금(행 잠금). */
 	ReviewRow selectReviewForUpdate(@Param("revisionId") UUID revisionId);
+
+	/** 관리자 요청 목록의 검토 요청(승인 대기) 수. */
+	long countReviewRequests();
+
+	/** 관리자 요청 목록의 검토 요청(승인 대기), 먼저 요청한 판부터. */
+	List<ReviewRequestRow> selectReviewRequests(@Param("limit") int limit, @Param("offset") long offset);
 
 	/** 공지의 1판 ID(자동 후보가 있는 판). */
 	UUID selectFirstRevisionId(@Param("advisoryId") UUID advisoryId);

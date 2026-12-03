@@ -10,9 +10,11 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.security.common.api.PageResponse;
 import com.security.web.advisory.AdvisoryDraftService;
 import com.security.web.advisory.DraftModels.DraftContent;
 import com.security.web.advisory.DraftViews.ApproveCommand;
@@ -22,6 +24,8 @@ import com.security.web.advisory.DraftViews.CorrectionResult;
 import com.security.web.advisory.DraftViews.DecisionCommand;
 import com.security.web.advisory.DraftViews.DraftView;
 import com.security.web.advisory.DraftViews.LinkCommand;
+import com.security.web.advisory.DraftViews.ReviewRequestView;
+import com.security.web.product.ProductRules.ProductInput;
 import com.security.web.advisory.DraftViews.SaveCommand;
 import com.security.web.product.ProductService.RequestCreated;
 import com.security.web.security.ActorContext;
@@ -49,6 +53,21 @@ public class AdvisoryDraftApiController {
 	@GetMapping("/api/v1/advisory-revisions/{id}/draft")
 	public DraftView view(@PathVariable("id") UUID id) {
 		return draftService.view(id);
+	}
+
+	/** 관리자 요청 목록: 검토 요청(승인 대기) 판. 승인·반려는 .../approve·reject. */
+	@GetMapping("/api/v1/admin/review-requests")
+	public PageResponse<ReviewRequestView> reviewRequests(@RequestParam(name = "page", required = false) Integer page,
+			@RequestParam(name = "size", required = false) Integer size) {
+		return draftService.reviewRequests(page, size);
+	}
+
+	public record PendingCount(long count) {
+	}
+
+	@GetMapping("/api/v1/admin/review-requests/pending-count")
+	public PendingCount reviewRequestCount() {
+		return new PendingCount(draftService.reviewRequestCount());
 	}
 
 	public record VersionRequest(@PositiveOrZero Integer expectedRowVersion) {
@@ -130,16 +149,24 @@ public class AdvisoryDraftApiController {
 		return draftService.unlink(id, body.toCommand(), ActorContext.from(request));
 	}
 
+	/** 표준 제품 등록 요청: 원문 이름(별칭·편집본 연결 기준)과 등록할 표준 제품 정보(D-057). */
 	public record ProductRequestBody(@Size(max = 300) String vendorRaw, @Size(max = 300) String productRaw,
+			@Size(max = 300) String vendorName, @Size(max = 300) String productName,
+			@Size(max = 40) String categoryCode, @Size(max = 40) String versionScheme,
+			@Size(max = 40) String omittedComponent, @Size(max = 600) String cpe, @Size(max = 600) String purl,
 			@Size(max = 1500) String note) {
+
+		ProductInput proposal() {
+			return new ProductInput(vendorName, productName, categoryCode, versionScheme, omittedComponent, cpe, purl);
+		}
 	}
 
 	/** 표준 제품 등록 요청. 새로 만들면 201, 같은 처리 전 요청이 있으면 200(멱등). */
 	@PostMapping("/api/v1/advisory-revisions/{id}/product-requests")
 	public ResponseEntity<RequestCreated> requestProduct(@PathVariable("id") UUID id,
 			@Valid @RequestBody ProductRequestBody body, HttpServletRequest request) {
-		RequestCreated created = draftService.requestProduct(id, body.vendorRaw(), body.productRaw(), body.note(),
-				ActorContext.from(request));
+		RequestCreated created = draftService.requestProduct(id, body.vendorRaw(), body.productRaw(), body.proposal(),
+				body.note(), ActorContext.from(request));
 		return ResponseEntity.status(created.created() ? HttpStatus.CREATED : HttpStatus.OK).body(created);
 	}
 

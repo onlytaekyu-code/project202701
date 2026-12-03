@@ -283,8 +283,12 @@
 	<!-- ============================================================ 등록 요청 -->
 
 	<select id="insertRequest" resultType="java.util.UUID" flushCache="true" useCache="false">
-		INSERT INTO app.product_request (revision_id, vendor_raw, product_raw, note, requested_by)
-		VALUES (#{revisionId,jdbcType=OTHER}, #{vendorRaw,jdbcType=VARCHAR}, #{productRaw}, #{note,jdbcType=VARCHAR}, #{actorId})
+		INSERT INTO app.product_request (revision_id, vendor_raw, product_raw, note, requested_by,
+		                                 vendor_name, product_name, category_code, version_scheme, omitted_component, cpe, purl)
+		VALUES (#{revisionId,jdbcType=OTHER}, #{vendorRaw,jdbcType=VARCHAR}, #{productRaw}, #{note,jdbcType=VARCHAR}, #{actorId},
+		        #{vendorName,jdbcType=VARCHAR}, #{productName,jdbcType=VARCHAR}, #{categoryCode,jdbcType=VARCHAR},
+		        #{versionScheme,jdbcType=VARCHAR}, #{omittedComponent,jdbcType=VARCHAR}, #{cpe,jdbcType=VARCHAR},
+		        #{purl,jdbcType=VARCHAR})
 		RETURNING id
 	</select>
 
@@ -301,7 +305,8 @@
 		q.vendor_raw, q.product_raw, q.note, q.status, q.product_id,
 		CASE WHEN p.id IS NULL THEN NULL ELSE p.vendor_name || ' ' || p.product_name END AS product_label,
 		q.resolve_note, ru.login_id AS requested_by_login, q.requested_at, su.login_id AS resolved_by_login, q.resolved_at,
-		q.row_version
+		q.row_version, q.vendor_name, q.product_name, q.category_code, qc.label AS category_label, q.version_scheme,
+		q.omitted_component, q.cpe, q.purl
 	</sql>
 
 	<sql id="requestFrom">
@@ -311,6 +316,7 @@
 		LEFT JOIN app.advisory_receipt rc ON rc.id = coalesce(v.receipt_id, a.origin_receipt_id)
 		LEFT JOIN app.upload_batch b ON b.id = rc.batch_id
 		LEFT JOIN app.product_master p ON p.id = q.product_id
+		LEFT JOIN app.product_category qc ON qc.code = q.category_code
 		JOIN app.users ru ON ru.id = q.requested_by
 		LEFT JOIN app.users su ON su.id = q.resolved_by
 	</sql>

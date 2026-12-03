@@ -340,4 +340,15 @@ class DraftRulesTest {
 						DraftRules.signature(content.products().get(0)))));
 	}
 
+	@Test
+	void sourceOverrideKeepsOnlyValuesDifferentFromOrigin() {
+		// 자동으로 채운 원문 출처를 그대로 저장하면 바꿔 적은 출처가 아니다.
+		assertThat(DraftRules.sourceOverride(" 가상기관 ", "가상기관")).isNull();
+		assertThat(DraftRules.sourceOverride("다른기관", "가상기관")).isEqualTo("다른기관");
+		assertThat(DraftRules.sourceOverride("  ", "가상기관")).isNull();
+		// 원문 출처가 없으면 입력값이 곧 출처다.
+		assertThat(DraftRules.sourceOverride(" 가상기관 ", null)).isEqualTo("가상기관");
+		assertThat(DraftRules.sourceOverride(null, null)).isNull();
+	}
+
 }

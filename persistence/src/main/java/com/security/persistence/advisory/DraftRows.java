@@ -45,6 +45,28 @@ public final class DraftRows {
 		public int linkedCount;
 	}
 
+	/** 관리자 요청 목록의 검토 요청 한 행(검토 요청 상태 판). */
+	public static class ReviewRequestRow {
+		public UUID revisionId;
+		public UUID advisoryId;
+		public int revNo;
+		public int rowVersion;
+		/** 정정판이면 이전 승인판 ID */
+		public UUID basedOnRevisionId;
+		public UUID originReceiptId;
+		public String reportMonth;
+		public String title;
+		public String source;
+		public OffsetDateTime submittedAt;
+		public String submittedByLogin;
+		/** 편집본의 제외하지 않은 CVE 수 */
+		public int cveCount;
+		/** 편집본의 제품 행 수 */
+		public int productCount;
+		/** 이 판에서 낸 처리 대기 중인 제품 등록 요청 수 */
+		public int pendingProductRequests;
+	}
+
 	public static class DraftRow {
 		public UUID revisionId;
 		public JsonbValue content;

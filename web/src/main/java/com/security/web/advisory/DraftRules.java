@@ -435,6 +435,19 @@ public final class DraftRules {
 		return stripped.isEmpty() ? null : stripped;
 	}
 
+	/**
+	 * 저장할 출처 입력값. 편집 탭은 원문 출처를 자동으로 채워 보이므로, 입력값이 원문 출처와 같으면
+	 * 바꿔 적은 출처가 아니라고 보고 null을 돌려준다(source_input은 원문과 다를 때만 남긴다).
+	 */
+	static String sourceOverride(String input, String originSource) {
+		String value = blankToNull(input);
+		if (value == null) {
+			return null;
+		}
+		String origin = blankToNull(originSource);
+		return value.equals(origin) ? null : value;
+	}
+
 	private static void maxLength(List<FieldErrorItem> errors, String field, String value, int max) {
 		if (value != null && value.codePointCount(0, value.length()) > max) {
 			errors.add(new FieldErrorItem(field, "TOO_LONG", max + "자 이내로 입력해 주세요."));

@@ -3,8 +3,8 @@
 - 작성일: 2026-12-02
 - 작성: Claude Code (sub01 DEV-00)
 - 관련: sub01 §6.1·§6.2, 결정 D-033·D-035·D-036·D-038, 환경 명세 `Doc/DB/Project202701_sub01_DB_환경_및_계정_명세.md`
-- 기준 소스: `db-migration/src/main/resources/db/migration/V001~V009` (사본 `Doc/DB/sql`)
-- 상태: V001~V005 VERIFIED (개발자 확인). V006~V009 IMPLEMENTED, 개발자 적용·확인 대기(sub01 DEV-02, D-055)
+- 기준 소스: `db-migration/src/main/resources/db/migration/V001~V010` (사본 `Doc/DB/sql`)
+- 상태: V001~V005 VERIFIED (2026-12-02, D-054 수정 전 파일·PostgreSQL 18 기준). D-054 수정 후 로컬 DB(PostgreSQL 13 이상, D-053) 재구성 확인과 V006~V010은 IMPLEMENTED, 개발자 적용·확인 대기(sub01 DEV-02, D-055, D-057)
 
 ## 0. 범위
 
@@ -65,7 +65,7 @@
 | `product_master_history` (V006) | 전체 | `product_id`, `change_type`, `before_value`, `after_value`, `reason`, `affected_rule_count`, `rereview_rule_count`, `changed_by` | - | - |
 | `product_alias` (V006) | 전체 | `product_id`, `vendor_alias`, `product_alias`, `vendor_alias_norm`, `product_alias_norm`, `created_by`, `updated_by` | `status`, `row_version`, `updated_at`, `updated_by` | - |
 | `advisory_draft` (V007) | 전체 | `revision_id`, `content`, `base_rules_version`, `created_by`, `updated_by` | `content`, `updated_at`, `updated_by` | - |
-| `product_request` (V007) | 전체 | `revision_id`, `vendor_raw`, `product_raw`, `note`, `requested_by` | `status`, `product_id`, `resolve_note`, `resolved_by`, `resolved_at`, `row_version` | - |
+| `product_request` (V007, V010) | 전체 | `revision_id`, `vendor_raw`, `product_raw`, `note`, `requested_by`, (V010) `vendor_name`, `product_name`, `category_code`, `version_scheme`, `omitted_component`, `cpe`, `purl` | `status`, `product_id`, `resolve_note`, `resolved_by`, `resolved_at`, `row_version` | - |
 | `vulnerability` (V007) | 전체 | `identifier`, `identifier_type`, `created_by` | - | - |
 | `vulnerability_internal_seq` (V007) | 전체 | `year`, `last_no` | `last_no` | - |
 | `advisory_vulnerability` (V007) | 전체 | `revision_id`, `vulnerability_id`, `origin`, `reason` | - | - |
@@ -425,9 +425,9 @@ NULL 열: `PK` 기본 키, `N` NOT NULL, `Y` NULL 허용. 제약의 정확한 �
 
 - 제약: `ck_advisory_draft_content`, `ck_advisory_draft_rules_version`
 
-### product_request  (V007)
+### product_request  (V007, V010)
 
-작업자의 표준 제품 등록 요청(D-047-6, D-052-7). 관리자가 등록 완료(표준 제품 연결) 또는 반려(사유 필수).
+작업자의 표준 제품 등록 요청(D-047-6, D-052-7, D-057). 요청할 때 등록할 표준 제품 정보를 함께 적고, 관리자가 승인하면 그 정보(관리자가 고친 값)로 표준 제품을 바로 등록하거나 이미 있는 표준 제품에 연결한다. 반려는 사유 필수.
 
 | 컬럼 | 타입 | NULL | 기본값 | 참조 | 설명 |
 |---|---|---|---|---|---|
@@ -441,8 +441,13 @@ NULL 열: `PK` 기본 키, `N` NOT NULL, `Y` NULL 허용. 제약의 정확한 �
 | `requested_by`, `requested_at` | uuid, timestamptz | N |  | users(id) |  |
 | `resolved_by`, `resolved_at` | uuid, timestamptz | Y |  | users(id) |  |
 | `row_version` | integer | N | 0 |  |  |
+| `vendor_name`, `product_name` | text | Y |  |  | (V010) 등록할 표준 제품 제조사·제품명(1~200자) |
+| `category_code` | text | Y |  | product_category(code) | (V010) 등록할 표준 제품 분류 |
+| `version_scheme` | text | Y |  |  | (V010) `NUMERIC_DOTTED`, `VENDOR_DEFINED`, `UNSUPPORTED` |
+| `omitted_component` | text | Y |  |  | (V010) 숫자 점일 때만 `ZERO_FILL`, `AS_WRITTEN` |
+| `cpe`, `purl` | text | Y |  |  | (V010) 선택, 형식만 검사(500자) |
 
-- 제약: `ck_product_request_text`, `ck_product_request_status`, `ck_product_request_resolution`(상태별 필수 값), `ck_product_request_row_version`
+- 제약: `ck_product_request_text`, `ck_product_request_status`, `ck_product_request_resolution`(상태별 필수 값), `ck_product_request_row_version`, `ck_product_request_proposal`(V010: 제안 값이 모두 없거나(V010 전 요청) 필수 값을 모두 갖춤. 형식은 `product_master`와 같음)
 - 인덱스: `ix_product_request_status`
 
 ### vulnerability  (V007)
@@ -538,3 +543,4 @@ NULL 열: `PK` 기본 키, `N` NOT NULL, `Y` NULL 허용. 제약의 정확한 �
 | 2026-12-02 | V005 `advisory`·`advisory_revision`·`advisory_cve_candidate`·`advisory_affected_candidate` 추가, 권한 표 갱신(sub01 DEV-02-01) |
 | 2026-12-03 | 기본 키 기본값을 `uuidv7()`(PostgreSQL 18 전용)에서 `gen_uuid_v7()`(V001 정의, PostgreSQL 13 이상)로 변경, 함수 EXECUTE 권한 추가(D-054). 기존 DB는 다시 구성 |
 | 2026-12-03 | V006 표준 제품(`product_category`·`product_master`·`product_master_history`·`product_alias`), V007 편집·승인 규칙(`advisory_draft`·`product_request`·`vulnerability`·`vulnerability_internal_seq`·`advisory_vulnerability`·`affected_product`·`affected_product_vulnerability`·`affected_version_rule`, `advisory_revision`·`advisory` 컬럼), V008 정정판·효력 종료, V009 양식 이름 추가, 권한 표 갱신(sub01 DEV-02, D-055). 개발자 적용 대기 |
+| 2026-12-03 | V010 `product_request` 등록할 표준 제품 제안 컬럼(제조사·제품명·분류·버전 비교 방식·생략 자리·CPE·PURL)과 `ck_product_request_proposal`, 웹 계정 INSERT 권한 추가(D-057) |

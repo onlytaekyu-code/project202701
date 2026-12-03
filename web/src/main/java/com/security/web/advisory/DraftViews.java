@@ -21,7 +21,18 @@ public final class DraftViews {
 			boolean sourceMissing, boolean receiptIncomplete, OffsetDateTime submittedAt, String submittedBy,
 			OffsetDateTime decidedAt, String decidedBy, String decisionNote, String deferReason, UUID linkedAdvisoryId,
 			UUID linkedOriginReceiptId, OffsetDateTime linkedAt, String linkedBy, boolean candidateChanged,
-			String internalIdentifier, int linkedCount) {
+			String internalIdentifier, int linkedCount, String originSource) {
+	}
+
+	/**
+	 * 관리자 요청 목록의 검토 요청 한 행.
+	 *
+	 * @param correction 정정판인지
+	 * @param pendingProductRequests 이 판에서 낸 처리 대기 제품 등록 요청 수
+	 */
+	public record ReviewRequestView(UUID revisionId, UUID advisoryId, int revNo, int rowVersion, boolean correction,
+			UUID originReceiptId, String reportMonth, String title, String source, OffsetDateTime submittedAt,
+			String submittedBy, int cveCount, int productCount, int pendingProductRequests) {
 	}
 
 	/** 편집본이 참조하는 표준 제품 표시 정보. */

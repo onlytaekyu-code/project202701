@@ -169,15 +169,27 @@ public class ProductApiController {
 		return new PendingCount(productService.pendingRequestCount());
 	}
 
-	public record ResolveRequest(@Size(max = 20) String action, UUID productId, @Size(max = 1500) String note,
-			boolean addAlias, @PositiveOrZero Integer expectedRowVersion) {
+	/**
+	 * 등록 요청 처리(D-057). action CREATE는 vendorName~purl로 표준 제품을 새로 등록하고, LINK는 productId에 연결하며,
+	 * REJECT는 note(사유) 필수. 편집본 연결은 작업자가 편집 탭에서 한다.
+	 */
+	public record ResolveRequest(@Size(max = 20) String action, UUID productId, @Size(max = 300) String vendorName,
+			@Size(max = 300) String productName, @Size(max = 40) String categoryCode,
+			@Size(max = 40) String versionScheme, @Size(max = 40) String omittedComponent, @Size(max = 600) String cpe,
+			@Size(max = 600) String purl, @Size(max = 1500) String note, boolean addAlias,
+			@PositiveOrZero Integer expectedRowVersion) {
+
+		ResolveCommand toCommand() {
+			ProductInput input = "CREATE".equals(action) ? new ProductInput(vendorName, productName, categoryCode,
+					versionScheme, omittedComponent, cpe, purl) : null;
+			return new ResolveCommand(action, productId, input, note, addAlias, expectedRowVersion);
+		}
 	}
 
 	@PostMapping("/api/v1/admin/product-requests/{id}/resolve")
 	public RequestView resolve(@PathVariable("id") UUID id, @Valid @RequestBody ResolveRequest body,
 			HttpServletRequest request) {
-		return productService.resolveRequest(id, new ResolveCommand(body.action(), body.productId(), body.note(),
-				body.addAlias(), body.expectedRowVersion()), ActorContext.from(request));
+		return productService.resolveRequest(id, body.toCommand(), ActorContext.from(request));
 	}
 
 }

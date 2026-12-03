@@ -181,7 +181,12 @@ public class ProductService {
 	@PreAuthorize("hasRole('ADMIN')")
 	@Transactional
 	public ProductView create(ProductCommand command, ActorContext actor) {
-		ProductInput input = ProductRules.clean(command.input());
+		return toView(productMapper.selectProduct(insertProduct(command.input(), actor)));
+	}
+
+	/** 표준 제품 등록(입력 검사, 이름 잠금, 중복 409, 이력·감사). 관리자 등록과 등록 요청 승인이 같이 쓴다. */
+	private UUID insertProduct(ProductInput raw, ActorContext actor) {
+		ProductInput input = ProductRules.clean(raw);
 		requireNoErrors(ProductRules.errors(input, categoryCodes(true)), "product rejected");
 		String vendorNorm = ProductNames.normalize(input.vendorName());
 		String productNorm = ProductNames.normalize(input.productName());
@@ -197,7 +202,7 @@ public class ProductService {
 				.put("versionScheme", input.versionScheme())
 				.put("categoryCode", input.categoryCode())
 				.build());
-		return toView(productMapper.selectProduct(id));
+		return id;
 	}
 
 	/** 버전 규칙을 바꿀 때 영향받는 효력 있는 승인 규칙 수(화면 확인용). */
@@ -381,15 +386,17 @@ public class ProductService {
 	// ------------------------------------------------------------------ 등록 요청
 
 	/**
-	 * 작업자의 제품 등록 요청(D-047-6). 같은 판·같은 원문 이름의 처리 전 요청이 있으면 그 요청을 돌려준다(멱등).
+	 * 작업자의 제품 등록 요청(D-047-6, D-057). 등록할 표준 제품 필수 정보를 함께 받아 표준 제품 등록과 같은 규칙으로 검사한다.
+	 * 같은 이름의 표준 제품이 이미 있으면 409(검색해 연결). 같은 판·같은 원문 이름의 처리 전 요청이 있으면 그 요청을 돌려준다(멱등).
 	 *
 	 * @param revisionId 요청한 공지 판(없을 수 있음). 존재 확인은 호출 측(공지 서비스)이 한다
+	 * @param proposal   등록할 표준 제품(필수)
 	 * @return 요청 ID와 새로 만들었는지
 	 */
 	@PreAuthorize("hasRole('OPERATOR')")
 	@Transactional
-	public RequestCreated createRequest(UUID revisionId, String vendorRaw, String productRaw, String note,
-			ActorContext actor) {
+	public RequestCreated createRequest(UUID revisionId, String vendorRaw, String productRaw, ProductInput proposal,
+			String note, ActorContext actor) {
 		String vendor = ProductNames.display(vendorRaw);
 		String product = ProductNames.display(productRaw);
 		String memo = ProductRules.strip(note);
@@ -405,13 +412,24 @@ public class ProductService {
 		if (memo != null && memo.length() > ProductRules.MAX_REASON) {
 			errors.add(new FieldErrorItem("note", "TOO_LONG", "1000자 이내로 입력해 주세요."));
 		}
+		ProductInput input = ProductRules.clean(proposal == null
+				? new ProductInput(null, null, null, null, null, null, null) : proposal);
+		errors.addAll(ProductRules.errors(input, categoryCodes(true)));
 		requireNoErrors(errors, "product request rejected");
 		uploadBatchMapper.lockTransaction("product-request:" + revisionId + ":" + ProductNames.normalize(product));
 		UUID existing = productMapper.selectPendingRequest(revisionId, vendor, product);
 		if (existing != null) {
 			return new RequestCreated(existing, false);
 		}
-		UUID id = productMapper.insertRequest(revisionId, vendor, product, memo, actor.userId());
+		if (productMapper.selectProductByNorm(ProductNames.normalize(input.vendorName()),
+				ProductNames.normalize(input.productName()), null) != null) {
+			throw new BusinessException(ErrorCode.DUPLICATE_RESOURCE, "product already exists",
+					List.of(new FieldErrorItem("productName", "DUPLICATE",
+							"같은 제조사·제품명의 표준 제품이 이미 있습니다. 표준 제품 검색에서 골라 연결해 주세요.")));
+		}
+		UUID id = productMapper.insertRequest(revisionId, vendor, product, memo, actor.userId(), input.vendorName(),
+				input.productName(), input.categoryCode(), input.versionScheme(), input.omittedComponent(), input.cpe(),
+				input.purl());
 		audit(actor, AuditAction.PRODUCT_REQUEST_CREATE, AuditObjectType.PRODUCT_REQUEST, id,
 				AuditDetail.builder().put("revisionId", revisionId).build());
 		return new RequestCreated(id, true);
@@ -457,34 +475,47 @@ public class ProductService {
 		if (note != null && note.length() > ProductRules.MAX_REASON) {
 			errors.add(new FieldErrorItem("note", "TOO_LONG", "1000자 이내로 입력해 주세요."));
 		}
-		boolean register = "REGISTER".equals(command.action());
-		if (!register && !"REJECT".equals(command.action())) {
+		String action = command.action();
+		boolean create = "CREATE".equals(action);
+		boolean link = "LINK".equals(action);
+		if (!create && !link && !"REJECT".equals(action)) {
 			errors.add(new FieldErrorItem("action", "NOT_ALLOWED", "처리 방법을 고르세요."));
-		} else if (register && command.productId() == null) {
+		} else if (link && command.productId() == null) {
 			errors.add(new FieldErrorItem("productId", "REQUIRED", "연결할 표준 제품을 고르세요."));
-		} else if (!register && note == null) {
+		} else if (create && command.input() == null) {
+			errors.add(new FieldErrorItem("productName", "REQUIRED", "등록할 표준 제품 정보를 입력해 주세요."));
+		} else if ("REJECT".equals(action) && note == null) {
 			errors.add(new FieldErrorItem("note", "REQUIRED", "반려 사유를 입력해 주세요."));
 		}
 		requireNoErrors(errors, "request resolution rejected");
-		if (register) {
+		UUID productId = null;
+		if (create) {
+			// 요청 제안 값(관리자가 고친 값)으로 표준 제품을 바로 등록한다. 같은 이름이 있으면 409(기존 제품 연결로 처리).
+			productId = insertProduct(command.input(), actor);
+		} else if (link) {
 			ProductRow product = productMapper.selectProduct(command.productId());
 			if (product == null || !"ACTIVE".equals(product.status)) {
 				throw new BusinessException(ErrorCode.VALIDATION_FAILED, "product not active",
 						List.of(new FieldErrorItem("productId", "INACTIVE", "사용 중인 표준 제품을 고르세요.")));
 			}
-			if (command.addAlias() && productMapper.selectAliasByNorm(product.id,
-					ProductNames.normalize(request.vendorRaw), ProductNames.normalize(request.productRaw)) == null) {
+			productId = product.id;
+		}
+		if (productId != null && command.addAlias()) {
+			ProductRow product = productMapper.selectProduct(productId);
+			if (!ProductRules.sameName(request.vendorRaw, request.productRaw, product.vendorName, product.productName)
+					&& productMapper.selectAliasByNorm(productId, ProductNames.normalize(request.vendorRaw),
+							ProductNames.normalize(request.productRaw)) == null) {
 				// 요청 원문 이름을 별칭으로 등록한다. 다른 제품과 겹치면 관리자가 이 처리에서 확인한 것으로 본다.
-				addAlias(product.id, request.vendorRaw, request.productRaw, true, actor);
+				addAlias(productId, request.vendorRaw, request.productRaw, true, actor);
 			}
 		}
-		if (productMapper.resolveRequest(id, command.expectedRowVersion(), register ? "REGISTERED" : "REJECTED",
-				register ? command.productId() : null, note, actor.userId()) != 1) {
+		if (productMapper.resolveRequest(id, command.expectedRowVersion(), productId != null ? "REGISTERED" : "REJECTED",
+				productId, note, actor.userId()) != 1) {
 			throw new BusinessException(ErrorCode.REVISION_CONFLICT, "request resolution lost");
 		}
 		audit(actor, AuditAction.PRODUCT_REQUEST_RESOLVE, AuditObjectType.PRODUCT_REQUEST, id, AuditDetail.builder()
-				.put("action", command.action())
-				.put("productId", register ? command.productId() : null)
+				.put("action", action)
+				.put("productId", productId)
 				.build());
 		return toRequest(productMapper.selectRequest(id));
 	}
@@ -595,9 +626,12 @@ public class ProductService {
 	}
 
 	private static RequestView toRequest(RequestRow row) {
+		ProductInput proposal = new ProductInput(row.vendorName, row.productName, row.categoryCode, row.versionScheme,
+				row.omittedComponent, row.cpe, row.purl);
 		return new RequestView(row.id, row.revisionId, row.receiptId, row.reportMonth, row.rowNo, row.vendorRaw,
 				row.productRaw, row.note, row.status, row.productId, row.productLabel, row.resolveNote,
-				row.requestedByLogin, row.requestedAt, row.resolvedByLogin, row.resolvedAt, row.rowVersion);
+				row.requestedByLogin, row.requestedAt, row.resolvedByLogin, row.resolvedAt, row.rowVersion,
+				ProductRules.isEmpty(proposal) ? null : proposal, row.categoryLabel);
 	}
 
 }

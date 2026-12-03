@@ -49,6 +49,10 @@ if (page) {
 	const prevButton = document.getElementById("vuln-prev");
 	const nextButton = document.getElementById("vuln-next");
 	const pageInfo = document.getElementById("vuln-page-info");
+	const detailSection = document.getElementById("vuln-detail");
+	const detailClose = document.getElementById("vuln-detail-close");
+	/** 상세를 열기 전 목록의 스크롤 위치(닫을 때 되돌린다) */
+	let listScrollY = 0;
 	const detailEmpty = document.getElementById("vuln-detail-empty");
 	const detailBody = document.getElementById("vuln-detail-body");
 	const retireDialog = document.getElementById("retire-dialog");
@@ -175,6 +179,26 @@ if (page) {
 		return cell;
 	}
 
+	/** 영향 범위 요약(효력 있는 승인 조건 최대 3개). 제품이 여럿이면 줄마다 제품 이름을 붙인다. */
+	function rangeSummary(item) {
+		const preview = item.conditionPreview || [];
+		const cell = el("td", { className: "cell-wrap" });
+		if (preview.length === 0) {
+			cell.append("-");
+			return cell;
+		}
+		const withProduct = item.productCount > 1;
+		for (const condition of preview) {
+			const text = condition.kind === "CONFIG_CHECK" ? "설정 확인 필요" : describeCondition(condition);
+			cell.append(el("div", { className: "condition" },
+				withProduct && condition.productLabel ? `${condition.productLabel}: ${text}` : text));
+		}
+		if (item.conditionCount > preview.length) {
+			cell.append(el("div", { className: "form-hint" }, `외 ${item.conditionCount - preview.length}건`));
+		}
+		return cell;
+	}
+
 	function renderRow(item) {
 		const row = el("tr", { "data-vuln": item.id, className: item.id === state.vuln ? "is-selected" : null });
 		const idButton = el("button", { type: "button", className: "link-button mono", "data-vuln": item.id }, item.identifier);
@@ -184,6 +208,7 @@ if (page) {
 		row.append(
 			el("td", {}, idButton, item.identifierType === "INTERNAL" ? el("span", { className: "badge badge--info" }, "내부") : null),
 			el("td", { className: "cell-wrap" }, products),
+			rangeSummary(item),
 			el("td", { className: "cell-wrap" }, item.fixedSummary || "-"),
 			el("td", { className: "num" }, String(item.sourceCount)),
 			stateBadges(item));
@@ -238,26 +263,51 @@ if (page) {
 
 	// ------------------------------------------------------------ 상세
 
+	/** 상세를 닫고 검색 조건·목록을 다시 보인다. */
 	function showDetailEmpty() {
 		detail = null;
+		++detailSeq;
 		detailBody.hidden = true;
-		detailEmpty.hidden = false;
-		clear(detailEmpty).append(el("p", { className: "state__title" }, "왼쪽 목록에서 취약점을 고르세요."));
+		detailSection.hidden = true;
+		page.classList.remove("is-detail-open");
+	}
+
+	/** 상세가 검색 조건·목록 자리를 채운다. */
+	function openDetail() {
+		if (!page.classList.contains("is-detail-open")) {
+			listScrollY = window.scrollY;
+			page.classList.add("is-detail-open");
+			window.scrollTo(0, 0);
+		}
+		detailSection.hidden = false;
+	}
+
+	function markSelected(id) {
+		for (const row of tbody.querySelectorAll("tr[data-vuln]")) {
+			row.classList.toggle("is-selected", row.getAttribute("data-vuln") === id);
+		}
 	}
 
 	function selectVulnerability(id) {
 		state = { ...state, vuln: id };
 		urlState.write(state, { push: false });
-		for (const row of tbody.querySelectorAll("tr[data-vuln]")) {
-			row.classList.toggle("is-selected", row.getAttribute("data-vuln") === id);
-		}
+		markSelected(id);
 		loadDetail(id);
+	}
+
+	/** 목록으로 돌아간다. 마지막으로 본 행은 선택 표시를 남기고, 보던 위치로 스크롤한다. */
+	function closeDetail() {
+		state = { ...state, vuln: null };
+		urlState.write(state, { push: false });
+		showDetailEmpty();
+		window.scrollTo(0, listScrollY);
 	}
 
 	async function loadDetail(id) {
 		const seq = ++detailSeq;
 		hideAlert();
 		historyLoadedFor = null;
+		openDetail();
 		detailBody.hidden = true;
 		detailEmpty.hidden = false;
 		clear(detailEmpty).append(el("p", { className: "state__title" }, "불러오는 중입니다."));
@@ -289,6 +339,9 @@ if (page) {
 		setText(document.getElementById("vuln-meta"),
 			`${data.identifierType === "INTERNAL" ? "내부 ID(CVE 없는 공지)" : "CVE"} · 출처 ${new Set(data.sources.map((s) => s.advisoryId)).size}개 공지 · 효력 있는 제품 ${products.size}개`);
 		renderRules(document.querySelector("#rule-table tbody"), data.rules, { current: true });
+		setText(document.getElementById("retire-hint"), canRetire
+			? "규칙을 끝내려면 해당 제품 행의 [효력 종료]를 누르세요(관리자)."
+			: "효력 종료는 관리자만 할 수 있습니다.");
 		document.getElementById("rule-empty").hidden = data.rules.length > 0;
 		renderSources(data.sources);
 	}
@@ -331,10 +384,11 @@ if (page) {
 				.filter(Boolean).join(" · ") || "-";
 			const advisoryLink = el("a", { href: reviewUrl(rule.originReceiptId) },
 				`${rule.reportMonth} ${rule.title || "(제목 없음)"} (${rule.revNo}판)`);
-			const action = el("td", {});
-			if (current && canRetire && !rule.retiredAt) {
+			// 효력 종료 버튼은 현재 규칙 표의 맨 오른쪽 칸에 둔다(이력 표에는 작업 칸이 없다).
+			const action = current ? el("td", {}) : null;
+			if (action && canRetire && !rule.retiredAt) {
 				action.append(el("button", {
-					type: "button", className: "button button--secondary button--small", "data-retire": rule.id,
+					type: "button", className: "button button--danger button--small", "data-retire": rule.id,
 					"data-label": `${rule.productLabel} (${rule.reportMonth} 공지 ${rule.seq}행)`,
 				}, "효력 종료"));
 			}
@@ -418,8 +472,7 @@ if (page) {
 							el("th", { scope: "col" }, "해결 버전"),
 							el("th", { scope: "col" }, "부가 조건·근거"),
 							el("th", { scope: "col" }, "공지"),
-							el("th", { scope: "col" }, "표시"),
-							el("th", { scope: "col" }, el("span", { className: "visually-hidden" }, "작업")))),
+							el("th", { scope: "col" }, "표시"))),
 						body)));
 			}
 		} catch (error) {
@@ -583,6 +636,7 @@ if (page) {
 			selectVulnerability(target.getAttribute("data-vuln"));
 		}
 	});
+	detailClose.addEventListener("click", closeDetail);
 	detailBody.addEventListener("click", (event) => {
 		const retireButton = event.target.closest("button[data-retire]");
 		if (retireButton) {

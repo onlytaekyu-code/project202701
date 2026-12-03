@@ -61,7 +61,7 @@
 	<sql id="revisionColumns">
 		v.id, v.advisory_id, v.rev_no, v.receipt_id, v.status, v.rules_version, v.extracted_at,
 		u.login_id AS extracted_by_login, v.cve_count, v.candidate_count, v.affected_section, v.attachment_only,
-		v.truncated, v.row_version
+		v.truncated, v.row_version, v.linked_advisory_id IS NOT NULL AS linked
 	</sql>
 
 	<!-- 수신 행으로 등록한 공지의 가장 최근 판(정정판이 있으면 정정판, V008). 1판만 수신 행을 직접 가리킨다. -->

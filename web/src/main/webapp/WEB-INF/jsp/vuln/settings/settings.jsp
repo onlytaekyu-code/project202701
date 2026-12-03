@@ -2,8 +2,8 @@
 <%@ taglib prefix="c" uri="jakarta.tags.core" %>
 <%--
   sub01 SCR-17 취약점 설정(일부, VulnSettingsPageController, DEV-02-04, D-052-7·8·9). 관리자만.
-  - 탭: 표준 제품 / 제품 별칭 / 등록 요청 / 헤더 매핑 / 추출 규칙 버전(읽기 전용). 공통코드는 DEV-03.
-  - vuln-settings.js가 /api/v1/admin/products·product-aliases·product-requests·import-mappings, /api/v1/admin/extraction-rules-versions를 쓴다.
+  - 탭: 표준 제품 / 제품 별칭 / 헤더 매핑 / 추출 규칙 버전(읽기 전용). 공통코드는 DEV-03. 등록 요청 처리는 요청 목록(D-056).
+  - vuln-settings.js가 /api/v1/admin/products·product-aliases·import-mappings, /api/v1/admin/extraction-rules-versions를 쓴다.
   - 서버 값은 스크립트가 textContent로만 넣는다.
 --%>
 <!DOCTYPE html>
@@ -14,13 +14,12 @@
 </head>
 <%@ include file="/WEB-INF/jsp/layout/app-top.jspf" %>
 		<div id="vuln-settings-page">
-			<p class="page-desc">점검 규칙이 쓰는 표준 제품과 별칭, 작업자의 제품 등록 요청, 공지 업로드 양식(헤더 매핑)을 관리합니다. 바꾼 내용은 이력과 감사 기록에 남고, 과거 점검 결과는 바뀌지 않습니다.</p>
+			<p class="page-desc">점검 규칙이 쓰는 표준 제품과 별칭, 공지 업로드 양식(헤더 매핑)을 관리합니다. 작업자의 제품 등록 요청과 공지 승인은 관리 &gt; 요청 목록에서 처리합니다. 바꾼 내용은 이력과 감사 기록에 남고, 과거 점검 결과는 바뀌지 않습니다.</p>
 			<div id="settings-alert" class="alert" role="alert" hidden></div>
 
 			<div class="tabs" role="tablist" aria-label="취약점 설정">
 				<button type="button" class="tabs__tab" role="tab" id="stab-products" aria-controls="spanel-products" aria-selected="true">표준 제품</button>
 				<button type="button" class="tabs__tab" role="tab" id="stab-aliases" aria-controls="spanel-aliases" aria-selected="false" tabindex="-1">제품 별칭</button>
-				<button type="button" class="tabs__tab" role="tab" id="stab-requests" aria-controls="spanel-requests" aria-selected="false" tabindex="-1">등록 요청 <span id="request-pending"></span></button>
 				<button type="button" class="tabs__tab" role="tab" id="stab-mappings" aria-controls="spanel-mappings" aria-selected="false" tabindex="-1">헤더 매핑</button>
 				<button type="button" class="tabs__tab" role="tab" id="stab-rules" aria-controls="spanel-rules" aria-selected="false" tabindex="-1">추출 규칙 버전</button>
 			</div>
@@ -139,40 +138,6 @@
 					<div class="state" data-state-for="alias" hidden></div>
 				</div>
 				<nav class="pagination" aria-label="별칭 페이지" data-pager-for="alias"></nav>
-			</section>
-
-			<section id="spanel-requests" class="tabs__panel" role="tabpanel" aria-labelledby="stab-requests" hidden>
-				<form id="request-filter" class="filter-bar" role="search" aria-label="등록 요청 검색" novalidate>
-					<div class="form-field">
-						<label class="form-label" for="request-status">상태</label>
-						<select id="request-status" name="status" class="select">
-							<option value="PENDING">처리 대기</option>
-							<option value="REGISTERED">등록 완료</option>
-							<option value="REJECTED">반려</option>
-							<option value="">전체</option>
-						</select>
-					</div>
-					<div class="form-actions">
-						<button type="submit" class="button button--primary">조회</button>
-					</div>
-				</form>
-				<div class="table-wrap">
-					<table class="table" id="request-table">
-						<thead>
-							<tr>
-								<th scope="col">요청</th>
-								<th scope="col">원문 제조사·제품</th>
-								<th scope="col">공지</th>
-								<th scope="col">메모</th>
-								<th scope="col">상태</th>
-								<th scope="col"><span class="visually-hidden">작업</span></th>
-							</tr>
-						</thead>
-						<tbody></tbody>
-					</table>
-					<div class="state" data-state-for="request" hidden></div>
-				</div>
-				<nav class="pagination" aria-label="등록 요청 페이지" data-pager-for="request"></nav>
 			</section>
 
 			<section id="spanel-mappings" class="tabs__panel" role="tabpanel" aria-labelledby="stab-mappings" hidden>
@@ -311,40 +276,6 @@
 				<div class="dialog__footer">
 					<button type="button" class="button button--secondary" data-product-form="cancel">닫기</button>
 					<button type="button" class="button button--primary" data-product-form="save">저장</button>
-				</div>
-			</form>
-		</dialog>
-
-		<dialog id="resolve-dialog" class="dialog" aria-labelledby="resolve-title">
-			<form id="resolve-form" method="dialog" novalidate>
-				<div class="dialog__header">
-					<h2 id="resolve-title" class="dialog__title">등록 완료 처리</h2>
-				</div>
-				<div class="dialog__body">
-					<p id="resolve-target"></p>
-					<div class="error-summary" role="alert" tabindex="-1" hidden></div>
-					<div class="picker">
-						<p class="picker__current" id="resolve-product-current">표준 제품을 고르세요. 없으면 표준 제품 탭에서 먼저 등록합니다.</p>
-						<div class="picker__search">
-							<label class="visually-hidden" for="resolve-product-search">표준 제품 검색</label>
-							<input id="resolve-product-search" type="search" class="input" maxlength="100" autocomplete="off" placeholder="표준 제품 이름 검색">
-							<button type="button" id="resolve-product-find" class="button button--secondary button--small">검색</button>
-						</div>
-						<ul class="picker__results" id="resolve-product-results" hidden></ul>
-					</div>
-					<input type="hidden" name="productId" id="resolve-productId">
-					<div class="checkbox-field">
-						<input id="resolve-addAlias" name="addAlias" type="checkbox" checked>
-						<label for="resolve-addAlias">요청한 원문 이름을 별칭으로 함께 등록</label>
-					</div>
-					<div class="form-field">
-						<label class="form-label" for="resolve-note">메모</label>
-						<textarea id="resolve-note" name="note" class="textarea" rows="2" maxlength="1000"></textarea>
-					</div>
-				</div>
-				<div class="dialog__footer">
-					<button type="button" class="button button--secondary" data-resolve="cancel" data-autofocus>취소</button>
-					<button type="button" class="button button--primary" data-resolve="ok">등록 완료</button>
 				</div>
 			</form>
 		</dialog>

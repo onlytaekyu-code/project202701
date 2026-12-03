@@ -15,6 +15,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.security.common.api.PageResponse;
 import com.security.common.code.AuditAction;
 import com.security.common.code.AuditObjectType;
 import com.security.common.code.AuditOutcome;
@@ -26,6 +27,7 @@ import com.security.persistence.advisory.AdvisoryDraftMapper;
 import com.security.persistence.advisory.AdvisoryExtractionMapper;
 import com.security.persistence.advisory.DraftRows.DraftRow;
 import com.security.persistence.advisory.DraftRows.LinkTargetRow;
+import com.security.persistence.advisory.DraftRows.ReviewRequestRow;
 import com.security.persistence.advisory.DraftRows.ReviewRow;
 import com.security.persistence.advisory.DraftRows.SignatureRow;
 import com.security.persistence.advisory.ReviewReceiptRow;
@@ -53,12 +55,15 @@ import com.security.web.advisory.DraftViews.DraftView;
 import com.security.web.advisory.DraftViews.LinkCommand;
 import com.security.web.advisory.DraftViews.LinkedReceiptView;
 import com.security.web.advisory.DraftViews.ProductLabel;
+import com.security.web.advisory.DraftViews.ReviewRequestView;
 import com.security.web.advisory.DraftViews.ReviewState;
 import com.security.web.advisory.DraftViews.RowMatch;
 import com.security.web.advisory.DraftViews.SaveCommand;
 import com.security.web.product.ProductModels.MatchView;
+import com.security.web.product.ProductRules.ProductInput;
 import com.security.web.product.ProductService;
 import com.security.web.security.ActorContext;
+import com.security.web.support.PageRules;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
@@ -110,6 +115,33 @@ public class AdvisoryDraftService {
 
 	// ------------------------------------------------------------------ 조회
 
+	/** 관리자 요청 목록의 검토 요청(승인 대기). 승인·반려는 기존 approve·reject를 쓴다. */
+	@PreAuthorize("hasRole('ADMIN')")
+	@Transactional(readOnly = true)
+	public PageResponse<ReviewRequestView> reviewRequests(Integer page, Integer size) {
+		List<FieldErrorItem> errors = new ArrayList<>();
+		int pageNo = PageRules.page(page, errors);
+		int pageSize = PageRules.size(size, errors);
+		requireNoErrors(errors, "review request query rejected");
+		long total = draftMapper.countReviewRequests();
+		List<ReviewRequestView> items = draftMapper.selectReviewRequests(pageSize, (long) pageNo * pageSize).stream()
+				.map(AdvisoryDraftService::toReviewRequest).toList();
+		return new PageResponse<>(items, total, pageNo, pageSize, uploadBatchMapper.selectNow());
+	}
+
+	/** 승인 대기 검토 요청 수(요청 목록 탭 표시). */
+	@PreAuthorize("hasRole('ADMIN')")
+	@Transactional(readOnly = true)
+	public long reviewRequestCount() {
+		return draftMapper.countReviewRequests();
+	}
+
+	private static ReviewRequestView toReviewRequest(ReviewRequestRow r) {
+		return new ReviewRequestView(r.revisionId, r.advisoryId, r.revNo, r.rowVersion, r.basedOnRevisionId != null,
+				r.originReceiptId, r.reportMonth, r.title, r.source, r.submittedAt, r.submittedByLogin, r.cveCount,
+				r.productCount, r.pendingProductRequests);
+	}
+
 	@PreAuthorize("hasRole('VIEWER')")
 	@Transactional(readOnly = true)
 	public DraftView view(UUID revisionId) {
@@ -156,7 +188,7 @@ public class AdvisoryDraftService {
 		}
 		DraftContent content = DraftRules.normalize(
 				command.content() == null ? new DraftContent(List.of(), List.of()) : command.content());
-		String sourceInput = DraftRules.blankToNull(command.sourceInput());
+		String sourceInput = DraftRules.sourceOverride(command.sourceInput(), review.originSource);
 		String reviewNote = DraftRules.blankToNull(command.reviewNote());
 		List<FieldErrorItem> errors = new ArrayList<>(DraftRules.structureErrors(content, sourceInput, reviewNote));
 		JsonbValue json = toJson(content);
@@ -397,9 +429,9 @@ public class AdvisoryDraftService {
 	@PreAuthorize("hasRole('OPERATOR')")
 	@Transactional
 	public ProductService.RequestCreated requestProduct(UUID revisionId, String vendorRaw, String productRaw,
-			String note, ActorContext actor) {
+			ProductInput proposal, String note, ActorContext actor) {
 		requireRevision(revisionId);
-		return productService.createRequest(revisionId, vendorRaw, productRaw, note, actor);
+		return productService.createRequest(revisionId, vendorRaw, productRaw, proposal, note, actor);
 	}
 
 	// ------------------------------------------------------------------ 내부: 승인 규칙
@@ -622,7 +654,8 @@ public class AdvisoryDraftService {
 				r.rowVersion, r.sourceInput, r.reviewNote, DraftRules.isBlank(r.originSource),
 				"CANDIDATE".equals(r.originReceiptStatus), r.submittedAt, r.submittedByLogin, r.decidedAt,
 				r.decidedByLogin, r.decisionNote, r.deferReason, r.linkedAdvisoryId, r.linkedOriginReceiptId,
-				r.linkedAt, r.linkedByLogin, r.candidateChanged, r.internalIdentifier, r.linkedCount);
+				r.linkedAt, r.linkedByLogin, r.candidateChanged, r.internalIdentifier, r.linkedCount,
+				DraftRules.blankToNull(r.originSource));
 	}
 
 	private static Set<UUID> productIds(DraftContent content) {

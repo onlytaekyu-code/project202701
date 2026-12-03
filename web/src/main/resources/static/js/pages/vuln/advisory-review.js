@@ -10,7 +10,7 @@
 
 import { apiFetch } from "../../core/api.js";
 import { confirmDialog } from "../../core/dialog.js";
-import { clear, el, setText } from "../../core/dom.js";
+import { clear, el, fitToViewport, setText } from "../../core/dom.js";
 import { withBusyButton } from "../../core/form.js";
 import { formatDateTime } from "../../core/format.js";
 import { announce, describeApiError, toast } from "../../core/notify.js";
@@ -66,6 +66,7 @@ if (page) {
 	const detailBody = document.getElementById("detail-body");
 	const detailMeta = document.getElementById("detail-meta");
 	const detailSection = detailBody.closest(".review-layout__detail");
+	fitToViewport(detailSection);
 	const rerunDialog = document.getElementById("rerun-dialog");
 	const batchDialog = document.getElementById("batch-dialog");
 	const unsavedDialog = document.getElementById("unsaved-dialog");
@@ -89,8 +90,13 @@ if (page) {
 				loadDetail(state.receipt, { tab: "tab-edit" });
 			}
 		},
-		onView: () => {
+		onView: (revisionState) => {
 			if (detail) {
+				// 편집본 저장·검토 요청 등으로 판 row_version이 올라가면 이 화면의 값도 맞춘다
+				// (다시 추출이 옛 row_version을 보내 409가 나지 않게).
+				if (revisionState && detail.revision && detail.revision.id === revisionState.revisionId) {
+					detail.revision.rowVersion = revisionState.rowVersion;
+				}
 				renderSame(detail.sameAdvisories);
 			}
 		},
@@ -371,7 +377,7 @@ if (page) {
 		if (revision && revision.truncated) {
 			notices.append(el("p", { className: "alert alert--warning" }, "CVE 또는 영향 제품 줄이 상한을 넘어 일부만 추출했습니다. 원문을 확인하세요."));
 		}
-		if (revision && revision.status === "DRAFT" && revision.rulesVersion !== data.currentRulesVersion) {
+		if (revision && revision.status === "DRAFT" && !revision.linked && revision.rulesVersion !== data.currentRulesVersion) {
 			notices.append(el("p", { className: "alert alert--info" },
 				`추출 규칙이 바뀌었습니다(추출 당시 ${revision.rulesVersion}, 현재 ${data.currentRulesVersion}). 필요하면 다시 추출하세요.`));
 		}
@@ -382,7 +388,8 @@ if (page) {
 			const button = el("button", { type: "button", className: "button button--primary" }, "후보 추출");
 			button.addEventListener("click", () => withBusyButton(button, () => extract(false)));
 			actions.append(button);
-		} else if (revision.status === "DRAFT") {
+		} else if (revision.status === "DRAFT" && !revision.linked) {
+			// 재수신으로 연결된 행은 다시 추출하지 않는다(연결 해제 후 가능).
 			const button = el("button", { type: "button", className: "button button--secondary" }, "다시 추출");
 			button.addEventListener("click", () => withBusyButton(button, () => extract(true)));
 			actions.append(button);
@@ -542,7 +549,7 @@ if (page) {
 				message = "다른 사용자가 먼저 이 공지를 바꿨습니다. 최신 내용을 다시 불러왔습니다.";
 				loadDetail(receiptId);
 			} else if (error.code === "STATE_CONFLICT") {
-				message = "현재 상태에서는 추출할 수 없습니다(초안이 아니거나 적재되지 않은 행). 최신 상태를 다시 불러왔습니다.";
+				message = "현재 상태에서는 다시 추출할 수 없습니다(초안이 아니거나, 재수신으로 연결된 행이거나, 적재되지 않은 행). 최신 상태를 다시 불러왔습니다.";
 				loadDetail(receiptId);
 			}
 			showAlert(message, error.traceId);
@@ -607,6 +614,9 @@ if (page) {
 			item.setAttribute("aria-selected", String(selected));
 			item.tabIndex = selected ? 0 : -1;
 			document.getElementById(item.getAttribute("aria-controls")).hidden = !selected;
+		}
+		if (tab.id === "tab-compare") {
+			editor.refreshCompare();
 		}
 	}
 

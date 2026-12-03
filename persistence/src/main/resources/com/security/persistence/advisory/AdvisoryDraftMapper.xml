@@ -44,6 +44,43 @@
 		FOR UPDATE OF v
 	</select>
 
+	<!--
+		관리자 요청 목록의 검토 요청(승인 대기): 검토 요청 상태이고 재수신으로 연결되지 않은 판.
+		먼저 요청한 판부터 보인다. 편집본 jsonb는 배열일 때만 센다.
+	-->
+	<sql id="reviewRequestWhere">
+		WHERE v.status = 'REVIEW_REQUIRED' AND v.linked_advisory_id IS NULL
+	</sql>
+
+	<select id="countReviewRequests" resultType="long" flushCache="true" useCache="false">
+		SELECT count(*) FROM app.advisory_revision v
+		<include refid="reviewRequestWhere"/>
+	</select>
+
+	<select id="selectReviewRequests" resultType="com.security.persistence.advisory.DraftRows$ReviewRequestRow" flushCache="true" useCache="false">
+		SELECT v.id AS revision_id, v.advisory_id, v.rev_no, v.row_version, v.based_on_revision_id,
+		       a.origin_receipt_id, b.report_month, left(orc.title, 300) AS title,
+		       left(coalesce(v.source_input, orc.source), 200) AS source,
+		       v.submitted_at, su.login_id AS submitted_by_login,
+		       (SELECT count(*)
+		        FROM jsonb_array_elements(CASE WHEN jsonb_typeof(d.content -> 'cves') = 'array'
+		                                       THEN d.content -> 'cves' ELSE '[]'::jsonb END) c
+		        WHERE coalesce(c ->> 'excluded', 'false') &lt;&gt; 'true') AS cve_count,
+		       CASE WHEN jsonb_typeof(d.content -> 'products') = 'array'
+		            THEN jsonb_array_length(d.content -> 'products') ELSE 0 END AS product_count,
+		       (SELECT count(*) FROM app.product_request pr
+		        WHERE pr.revision_id = v.id AND pr.status = 'PENDING') AS pending_product_requests
+		FROM app.advisory_revision v
+		JOIN app.advisory a ON a.id = v.advisory_id
+		JOIN app.advisory_receipt orc ON orc.id = a.origin_receipt_id
+		JOIN app.upload_batch b ON b.id = orc.batch_id
+		LEFT JOIN app.advisory_draft d ON d.revision_id = v.id
+		LEFT JOIN app.users su ON su.id = v.submitted_by
+		<include refid="reviewRequestWhere"/>
+		ORDER BY v.submitted_at NULLS LAST, v.id
+		LIMIT #{limit} OFFSET #{offset}
+	</select>
+
 	<select id="selectFirstRevisionId" resultType="java.util.UUID" flushCache="true" useCache="false">
 		SELECT id FROM app.advisory_revision WHERE advisory_id = #{advisoryId} AND rev_no = 1
 	</select>

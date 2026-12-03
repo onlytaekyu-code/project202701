@@ -2,7 +2,7 @@
  * sub01 SCR-17 취약점 설정 일부(DEV-02-04, D-047-6·9, D-050, D-052-7·8). 관리자만.
  * - 표준 제품: GET/POST/PUT /api/v1/admin/products, 상태 POST .../{id}/status, 버전 규칙 변경 영향 GET .../{id}/impact
  * - 별칭: GET/POST /api/v1/admin/product-aliases, 상태 POST .../{id}/status. 다른 제품과 겹치면 409 CONFIRMATION_REQUIRED 후 확인해 다시 보냄
- * - 등록 요청: GET /api/v1/admin/product-requests, 처리 POST .../{id}/resolve (REGISTER 또는 REJECT)
+ * - 등록 요청 처리는 관리 > 요청 목록(vuln-requests.js)으로 옮겼다(D-056).
  * - 헤더 매핑: GET /api/v1/admin/import-mappings, 버전 GET .../versions, 이름·사용·사용 중지 POST .../{id}/name|activate|deactivate
  * - 추출 규칙 버전: GET /api/v1/admin/extraction-rules-versions(읽기 전용)
  * - 변경은 row_version(expectedRowVersion)으로 동시 수정을 막는다(409면 다시 읽음). 서버 값은 textContent로만 넣는다.
@@ -14,11 +14,11 @@ import { clear, el, setText } from "../../core/dom.js";
 import { clearFieldErrors, showFieldErrors, withBusyButton } from "../../core/form.js";
 import { formatDateTime } from "../../core/format.js";
 import { announce, describeApiError, toast } from "../../core/notify.js";
+import { actionButton, askText, createPagedTable, createPicker as picker, setupTabs } from "./admin-common.js";
 
 const SCHEME_LABELS = { NUMERIC_DOTTED: "숫자 점", VENDOR_DEFINED: "제조사 고유", UNSUPPORTED: "비교 불가" };
 const OMITTED_LABELS = { ZERO_FILL: "0으로 채움", AS_WRITTEN: "쓴 그대로" };
 const STATUS_LABELS = { ACTIVE: "사용", INACTIVE: "사용 중지" };
-const REQUEST_LABELS = { PENDING: "처리 대기", REGISTERED: "등록 완료", REJECTED: "반려" };
 const CHANGE_LABELS = { CREATE: "등록", UPDATE: "수정", SCHEME_CHANGE: "버전 규칙 변경", STATUS: "상태 변경" };
 const FIELD_LABELS = {
 	vendorAlias: "제조사 별칭", productAlias: "제품 별칭", productId: "표준 제품", note: "메모", reason: "사유",
@@ -30,7 +30,6 @@ const page = document.getElementById("vuln-settings-page");
 if (page) {
 	const alertBox = document.getElementById("settings-alert");
 	const tabs = [...page.querySelectorAll('[role="tab"]')];
-	const loaded = new Set();
 	let categories = [];
 
 	// ------------------------------------------------------------ 공통
@@ -66,163 +65,8 @@ if (page) {
 		return describeApiError(error);
 	}
 
-	/**
-	 * 페이지가 있는 목록.
-	 * @param {{key: string, path: string, query: () => object, render: (item: object) => HTMLElement, empty: string}} spec
-	 */
-	function pagedTable(spec) {
-		const body = document.querySelector(`#${spec.key}-table tbody`);
-		const stateBox = document.querySelector(`[data-state-for="${spec.key}"]`);
-		const pager = document.querySelector(`[data-pager-for="${spec.key}"]`);
-		const prev = el("button", { type: "button", className: "button button--secondary button--small" }, "이전");
-		const info = el("span", {});
-		const next = el("button", { type: "button", className: "button button--secondary button--small" }, "다음");
-		pager.append(prev, info, next);
-		let pageNo = 0;
-		let seq = 0;
-
-		async function load(reset = false) {
-			if (reset) {
-				pageNo = 0;
-			}
-			const current = ++seq;
-			clear(body);
-			stateBox.hidden = false;
-			clear(stateBox).append(el("p", { className: "state__title" }, "불러오는 중입니다."));
-			prev.disabled = true;
-			next.disabled = true;
-			try {
-				const data = await apiFetch(spec.path, { query: { ...spec.query(), page: pageNo, size: 50 } });
-				if (current !== seq) {
-					return;
-				}
-				const pages = Math.max(1, Math.ceil(data.total / data.size));
-				for (const item of data.items) {
-					body.append(spec.render(item));
-				}
-				stateBox.hidden = data.items.length > 0;
-				clear(stateBox);
-				if (data.items.length === 0) {
-					stateBox.append(el("p", { className: "state__title" }, spec.empty));
-				}
-				setText(info, `${pageNo + 1} / ${pages} 페이지 · 총 ${data.total.toLocaleString("ko-KR")}건`);
-				prev.disabled = pageNo <= 0;
-				next.disabled = pageNo + 1 >= pages;
-			} catch (error) {
-				if (current !== seq) {
-					return;
-				}
-				clear(stateBox).append(el("p", { className: "state__title" }, "불러오지 못했습니다."), el("p", {}, conflictMessage(error)));
-			}
-		}
-
-		prev.addEventListener("click", () => {
-			pageNo = Math.max(0, pageNo - 1);
-			load();
-		});
-		next.addEventListener("click", () => {
-			pageNo += 1;
-			load();
-		});
-		return { load };
-	}
-
-	/** 표준 제품 검색 선택기(작업자 검색 API, 사용 중 제품만). */
-	function picker({ input, button, results, current, hidden }) {
-		async function search() {
-			clear(results);
-			const q = input.value.trim();
-			if (q === "") {
-				results.hidden = true;
-				return;
-			}
-			try {
-				const items = await apiFetch("/api/v1/products", { query: { q } });
-				results.hidden = false;
-				if (items.length === 0) {
-					results.append(el("li", { className: "form-hint" }, "맞는 표준 제품이 없습니다."));
-				}
-				for (const item of items) {
-					const label = `${item.vendorName} ${item.productName}`;
-					results.append(el("li", {}, el("button", { type: "button", className: "link-button", "data-pick": item.id, "data-label": label }, label)));
-				}
-			} catch (error) {
-				results.hidden = false;
-				results.append(el("li", { className: "form-error" }, describeApiError(error)));
-			}
-		}
-		button.addEventListener("click", () => withBusyButton(button, search));
-		input.addEventListener("keydown", (event) => {
-			if (event.key === "Enter") {
-				event.preventDefault();
-				search();
-			}
-		});
-		results.addEventListener("click", (event) => {
-			const target = event.target.closest("[data-pick]");
-			if (target) {
-				hidden.value = target.getAttribute("data-pick");
-				setText(current, "선택: " + target.getAttribute("data-label"));
-				results.hidden = true;
-				clear(results);
-			}
-		});
-		return {
-			reset(text) {
-				hidden.value = "";
-				input.value = "";
-				setText(current, text);
-				results.hidden = true;
-				clear(results);
-			},
-		};
-	}
-
-	/** 한 줄 입력 대화상자. 취소면 null. */
-	function askText({ title, description, label, okLabel, value = "", required = true, maxlength = 1000 }) {
-		const dialog = document.getElementById("text-dialog");
-		const input = document.getElementById("text-dialog-input");
-		const error = document.getElementById("text-dialog-error");
-		setText(document.getElementById("text-dialog-title"), title);
-		setText(document.getElementById("text-dialog-desc"), description);
-		setText(document.getElementById("text-dialog-label"), label);
-		setText(document.getElementById("text-dialog-ok"), okLabel);
-		input.value = value;
-		input.maxLength = maxlength;
-		input.removeAttribute("aria-invalid");
-		error.hidden = true;
-		return new Promise((resolve) => {
-			let result = null;
-			const onClick = (event) => {
-				const action = event.target.closest("[data-text]")?.getAttribute("data-text");
-				if (action === "cancel") {
-					closeDialog(dialog);
-				} else if (action === "ok") {
-					if (required && input.value.trim() === "") {
-						input.setAttribute("aria-invalid", "true");
-						setText(error, "입력해 주세요.");
-						error.hidden = false;
-						input.focus();
-						return;
-					}
-					result = input.value.trim();
-					closeDialog(dialog, "ok");
-				}
-			};
-			dialog.addEventListener("click", onClick);
-			openDialog(dialog, {
-				initialFocus: input,
-				onClose: () => {
-					dialog.removeEventListener("click", onClick);
-					resolve(result);
-				},
-			});
-		});
-	}
-
-	function actionButton(label, attributes, kind = "secondary") {
-		return el("button", { type: "button", className: `button button--${kind} button--small`, ...attributes }, label);
-	}
+	/** 페이지가 있는 목록(공용 모듈, 오류 문구는 이 화면 기준). */
+	const pagedTable = (spec) => createPagedTable(spec, conflictMessage);
 
 	// ------------------------------------------------------------ 표준 제품
 
@@ -254,7 +98,7 @@ if (page) {
 				actionButton(item.status === "ACTIVE" ? "사용 중지" : "다시 사용", {
 					"data-product-status": item.id, "data-target": item.status === "ACTIVE" ? "INACTIVE" : "ACTIVE",
 					"data-row-version": String(item.rowVersion),
-				}))),
+				}, item.status === "ACTIVE" ? "danger" : "secondary"))),
 	});
 
 	async function loadCategories() {
@@ -472,7 +316,7 @@ if (page) {
 			el("td", {}, actionButton(item.status === "ACTIVE" ? "사용 중지" : "다시 사용", {
 				"data-alias-status": item.id, "data-target": item.status === "ACTIVE" ? "INACTIVE" : "ACTIVE",
 				"data-row-version": String(item.rowVersion),
-			}))),
+			}, item.status === "ACTIVE" ? "danger" : "secondary"))),
 	});
 
 	async function createAlias(confirmConflict = false) {
@@ -532,133 +376,6 @@ if (page) {
 		}
 	});
 
-	// ------------------------------------------------------------ 등록 요청
-
-	const requestFilter = document.getElementById("request-filter");
-	const resolveDialog = document.getElementById("resolve-dialog");
-	const resolveForm = document.getElementById("resolve-form");
-	const resolvePicker = picker({
-		input: document.getElementById("resolve-product-search"),
-		button: document.getElementById("resolve-product-find"),
-		results: document.getElementById("resolve-product-results"),
-		current: document.getElementById("resolve-product-current"),
-		hidden: document.getElementById("resolve-productId"),
-	});
-	const requestItems = new Map();
-	const requests = pagedTable({
-		key: "request",
-		path: "/api/v1/admin/product-requests",
-		empty: "등록 요청이 없습니다.",
-		query: () => ({ status: requestFilter.elements.namedItem("status").value }),
-		render: (item) => {
-			requestItems.set(item.id, item);
-			const actions = el("td", {});
-			if (item.status === "PENDING") {
-				actions.append(actionButton("등록 완료", { "data-request-register": item.id }, "primary"), " ",
-					actionButton("반려", { "data-request-reject": item.id }));
-			}
-			const resolved = item.status === "PENDING"
-				? null
-				: el("div", { className: "form-hint" }, `${formatDateTime(item.resolvedAt)} ${item.resolvedBy || ""}`
-					+ (item.productLabel ? ` · ${item.productLabel}` : "") + (item.resolveNote ? ` · ${item.resolveNote}` : ""));
-			return el("tr", {},
-				el("td", {}, `${formatDateTime(item.requestedAt)} ${item.requestedBy || ""}`),
-				el("td", { className: "cell-wrap" }, [item.vendorRaw, item.productRaw].filter(Boolean).join(" / ")),
-				el("td", {}, item.reportMonth ? `${item.reportMonth} · ${item.rowNumber}행` : "-"),
-				el("td", { className: "cell-wrap" }, item.note || "-"),
-				el("td", {}, REQUEST_LABELS[item.status] || item.status, resolved),
-				actions);
-		},
-	});
-
-	async function loadPendingCount() {
-		try {
-			const data = await apiFetch("/api/v1/admin/product-requests/pending-count");
-			setText(document.getElementById("request-pending"), data.count > 0 ? `(${data.count})` : "");
-		} catch {
-			setText(document.getElementById("request-pending"), "");
-		}
-	}
-
-	function registerRequest(item) {
-		clearFieldErrors(resolveForm);
-		resolvePicker.reset("표준 제품을 고르세요. 없으면 표준 제품 탭에서 먼저 등록합니다.");
-		resolveForm.elements.namedItem("note").value = "";
-		resolveForm.elements.namedItem("addAlias").checked = true;
-		setText(document.getElementById("resolve-target"), `요청: ${[item.vendorRaw, item.productRaw].filter(Boolean).join(" / ")}`);
-		document.getElementById("resolve-product-search").value = item.productRaw || "";
-		const onClick = async (event) => {
-			const button = event.target.closest("[data-resolve]");
-			const action = button?.getAttribute("data-resolve");
-			if (action === "cancel") {
-				closeDialog(resolveDialog);
-			} else if (action === "ok") {
-				await withBusyButton(button, async () => {
-					try {
-						await apiFetch(`/api/v1/admin/product-requests/${encodeURIComponent(item.id)}/resolve`, {
-							method: "POST",
-							body: {
-								action: "REGISTER",
-								productId: resolveForm.elements.namedItem("productId").value || null,
-								note: resolveForm.elements.namedItem("note").value,
-								addAlias: resolveForm.elements.namedItem("addAlias").checked,
-								expectedRowVersion: item.rowVersion,
-							},
-						});
-						closeDialog(resolveDialog, "ok");
-						toast("등록 완료로 처리했습니다.");
-						requests.load();
-						loadPendingCount();
-					} catch (error) {
-						showFieldErrors(resolveForm, [{ field: null, message: conflictMessage(error) }]);
-					}
-				});
-			}
-		};
-		resolveDialog.addEventListener("click", onClick);
-		openDialog(resolveDialog, { onClose: () => resolveDialog.removeEventListener("click", onClick) });
-	}
-
-	async function rejectRequest(item) {
-		const note = await askText({
-			title: "등록 요청 반려",
-			description: `요청: ${[item.vendorRaw, item.productRaw].filter(Boolean).join(" / ")}`,
-			label: "반려 사유",
-			okLabel: "반려",
-		});
-		if (note === null) {
-			return;
-		}
-		hideAlert();
-		try {
-			await apiFetch(`/api/v1/admin/product-requests/${encodeURIComponent(item.id)}/resolve`, {
-				method: "POST",
-				body: { action: "REJECT", note, addAlias: false, expectedRowVersion: item.rowVersion },
-			});
-			toast("반려했습니다.");
-		} catch (error) {
-			showAlert(conflictMessage(error), error.traceId);
-		}
-		requests.load();
-		loadPendingCount();
-	}
-
-	requestFilter.addEventListener("submit", (event) => {
-		event.preventDefault();
-		requests.load(true);
-	});
-	document.getElementById("request-table").addEventListener("click", (event) => {
-		const register = event.target.closest("[data-request-register]");
-		if (register) {
-			registerRequest(requestItems.get(register.getAttribute("data-request-register")));
-			return;
-		}
-		const reject = event.target.closest("[data-request-reject]");
-		if (reject) {
-			withBusyButton(reject, () => rejectRequest(requestItems.get(reject.getAttribute("data-request-reject"))));
-		}
-	});
-
 	// ------------------------------------------------------------ 헤더 매핑
 
 	const versionsBox = document.getElementById("mapping-versions");
@@ -689,7 +406,7 @@ if (page) {
 			for (const v of versions) {
 				const actions = el("td", {}, actionButton("이름", { "data-mapping-rename": v.id, "data-name": v.templateName || "" }), " ");
 				actions.append(v.active
-					? actionButton("사용 중지", { "data-mapping-deactivate": v.id })
+					? actionButton("사용 중지", { "data-mapping-deactivate": v.id }, "danger")
 					: actionButton("이 버전 사용", { "data-mapping-activate": v.id }));
 				const map = Object.entries(v.fieldMap).map(([field, column]) => `${field}=${column}열`).join(", ");
 				body.append(el("tr", {},
@@ -775,45 +492,12 @@ if (page) {
 
 	// ------------------------------------------------------------ 탭
 
-	const loaders = {
+	const { selectTab } = setupTabs(tabs, {
 		"stab-products": () => products.load(true),
 		"stab-aliases": () => aliases.load(true),
-		"stab-requests": () => requests.load(true),
 		"stab-mappings": () => mappings.load(true),
 		"stab-rules": () => loadRules(),
-	};
-
-	function selectTab(tab) {
-		for (const item of tabs) {
-			const selected = item === tab;
-			item.setAttribute("aria-selected", String(selected));
-			item.tabIndex = selected ? 0 : -1;
-			document.getElementById(item.getAttribute("aria-controls")).hidden = !selected;
-		}
-		if (!loaded.has(tab.id)) {
-			loaded.add(tab.id);
-			loaders[tab.id]();
-		}
-	}
-
-	for (const tab of tabs) {
-		tab.addEventListener("click", () => selectTab(tab));
-		tab.addEventListener("keydown", (event) => {
-			const index = tabs.indexOf(tab);
-			let next = null;
-			if (event.key === "ArrowRight") {
-				next = tabs[(index + 1) % tabs.length];
-			} else if (event.key === "ArrowLeft") {
-				next = tabs[(index - 1 + tabs.length) % tabs.length];
-			}
-			if (next) {
-				event.preventDefault();
-				selectTab(next);
-				next.focus();
-			}
-		});
-	}
+	});
 
 	loadCategories().then(() => selectTab(tabs[0]));
-	loadPendingCount();
 }

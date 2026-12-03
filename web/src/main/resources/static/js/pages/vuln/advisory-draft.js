@@ -1,17 +1,19 @@
 /*
  * sub01 SCR-04 편집·비교 탭과 재수신 연결(DEV-02-02·03, D-047, D-049, D-052). advisory-review.js가 만든다.
  * - 조회: GET /api/v1/advisory-revisions/{id}/draft (상태, 편집본, 표준 제품 이름, 이름 일치, 상충, 재수신 연결 행, 이전 승인판)
- * - 편집 시작 POST .../draft, 임시 저장 PUT .../draft, 검토 요청 .../submit, 승인 .../approve(관리자), 반려 .../reject(관리자),
- *   추가자료 필요 .../defer, 다시 열기 .../reopen, 재수신 연결 .../link·unlink, 제품 등록 요청 .../product-requests
+ * - 편집 시작 POST .../draft, 임시 저장 PUT .../draft, 검토 요청 .../submit,
+ *   추가자료 필요 .../defer, 다시 열기 .../reopen, 재수신 연결 .../link·unlink,
+ *   제품 등록 요청 .../product-requests(등록할 표준 제품 정보 포함, D-057)
+ * - 관리자 승인·반려는 관리 > 요청 목록(vuln-requests.js)에서 한다(D-056). 이 탭은 위치만 안내한다.
  * - 모든 상태 변경은 expectedRowVersion을 보낸다. 409면 최신 상태를 다시 읽는다.
  * - 서버 오류 경로(products[0].conditions[1].upper 등)는 data-path가 같은 입력란에 표시하고 오류 요약에 모은다.
  * - 서버 값은 textContent로만 넣는다(dom.js el/setText). 화면은 판정하지 않는다. 승인 조건 검사는 서버가 한다.
  */
 
-import { apiFetch } from "../../core/api.js";
+import { apiFetch, contextPath } from "../../core/api.js";
 import { closeDialog, confirmDialog, openDialog } from "../../core/dialog.js";
 import { clear, el, setText } from "../../core/dom.js";
-import { withBusyButton } from "../../core/form.js";
+import { clearFieldErrors, showFieldErrors, withBusyButton } from "../../core/form.js";
 import { formatDateTime } from "../../core/format.js";
 import { announce, describeApiError, toast } from "../../core/notify.js";
 
@@ -153,6 +155,14 @@ function nameKey(vendor, product) {
 	return `${(vendor || "").trim().toLowerCase()}|${(product || "").trim().toLowerCase()}`;
 }
 
+/** 출처 입력 최대 길이(서버 DraftRules.MAX_SOURCE와 같음). 이보다 긴 원문 출처는 자동으로 채우지 않는다. */
+const SOURCE_MAX = 200;
+
+/** 화면 표시용 "제조사 / 제품". 둘 다 없으면 "-". */
+function nameText(vendor, product) {
+	return [vendor, product].map((v) => (v || "").trim()).filter(Boolean).join(" / ") || "-";
+}
+
 /**
  * @param {{
  *   page: HTMLElement,
@@ -182,7 +192,6 @@ export function createDraftEditor(options) {
 	const compareState = document.getElementById("compare-state");
 	const compareBody = document.getElementById("compare-body");
 	const reasonDialog = document.getElementById("reason-dialog");
-	const approveDialog = document.getElementById("approve-dialog");
 	const requestDialog = document.getElementById("request-dialog");
 	const linkDialog = document.getElementById("link-dialog");
 
@@ -228,7 +237,7 @@ export function createDraftEditor(options) {
 			}
 			showState("편집 정보를 불러오지 못했습니다. " + describeApiError(error));
 		}
-		onView();
+		onView(view ? view.state : null);
 	}
 
 	function reload() {
@@ -277,11 +286,15 @@ export function createDraftEditor(options) {
 			stateBox.hidden = true;
 			body.hidden = false;
 			form.hidden = false;
-			sourceInput.value = state.sourceInput || "";
+			// 바꿔 적은 출처가 없으면 원문 출처를 채워 둔다. 원문과 같은 값은 서버가 따로 저장하지 않는다.
+			const origin = state.originSource && state.originSource.length <= SOURCE_MAX ? state.originSource : "";
+			sourceInput.value = state.sourceInput || origin;
 			reviewNote.value = state.reviewNote || "";
 			sourceHint.textContent = state.sourceMissing
 				? "원문에 출처가 없습니다. 승인 전에 입력해야 합니다."
-				: "원문 출처를 바꿔 적을 때만 입력합니다(선택).";
+				: state.sourceInput
+					? "원문 출처와 다르게 적은 출처입니다. 지우면 원문 출처를 씁니다."
+					: "원문 출처를 자동으로 채웠습니다. 다르게 적을 때만 고칩니다.";
 			renderCves();
 			renderProducts();
 			applyEditable();
@@ -326,6 +339,13 @@ export function createDraftEditor(options) {
 		if (state.linkedAdvisoryId) {
 			notices.append(el("p", { className: "alert alert--info" },
 				`이 수신 행은 다른 공지의 재수신으로 연결되어 있습니다(${formatDateTime(state.linkedAt)} ${state.linkedBy || ""}). 따로 편집·승인하지 않습니다.`));
+		}
+		if (state.status === "REVIEW_REQUIRED") {
+			const notice = el("p", { className: "alert alert--info" }, "관리자 승인을 기다리는 중입니다. 승인·반려는 관리 > 요청 목록의 [검토 요청] 탭에서 합니다.");
+			if (canApprove) {
+				notice.append(" ", el("a", { href: `${contextPath()}/vuln/requests?revision=${encodeURIComponent(state.revisionId)}` }, "요청 목록에서 열기"));
+			}
+			notices.append(notice);
 		}
 		if (state.status === "APPROVED") {
 			notices.append(el("p", { className: "alert alert--info" },
@@ -830,11 +850,17 @@ export function createDraftEditor(options) {
 		try {
 			const data = await apiFetch(revisionPath("draft"), { method: "PUT", body: payload() });
 			dirty = false;
-			if (!quiet) {
+			if (quiet) {
+				// 화면은 그대로 두고 판 상태(row_version)만 최신으로 맞춘다. 이어지는 작업이 실패해도
+				// 다음 저장이 옛 row_version을 보내 "다른 사용자가 바꿨다"는 409가 나지 않게 한다.
+				view.state = data.state;
+				view.draftUpdatedAt = data.draftUpdatedAt;
+				view.draftUpdatedBy = data.draftUpdatedBy;
+			} else {
 				toast("임시 저장했습니다.");
 				render(data);
-				onView();
 			}
+			onView(data.state);
 			return data;
 		} catch (error) {
 			handleError(error, "저장할 수 없습니다. 입력값을 확인해 주세요.");
@@ -872,26 +898,6 @@ export function createDraftEditor(options) {
 			onChanged();
 		} catch (error) {
 			handleError(error, `${title}할 수 없습니다.`);
-		}
-	}
-
-	async function approve() {
-		const conflicts = view.conflicts || [];
-		const result = await askApproval(conflicts.length);
-		if (result === null) {
-			return;
-		}
-		hideAlert();
-		try {
-			const data = await apiFetch(revisionPath("approve"), {
-				method: "POST",
-				body: { expectedRowVersion: view.state.rowVersion, confirmConflict: result.confirm, note: result.note },
-			});
-			toast(`승인했습니다(취약점 ${data.vulnerabilityCount}, 제품 행 ${data.productCount}, 조건 ${data.ruleCount}`
-				+ (data.internalIdentifier ? `, 내부 ID ${data.internalIdentifier}` : "") + ").");
-			onChanged();
-		} catch (error) {
-			handleError(error, "승인 조건을 채워 주세요.");
 		}
 	}
 
@@ -972,15 +978,6 @@ export function createDraftEditor(options) {
 				required: false,
 			}));
 		}
-		if (state.status === "REVIEW_REQUIRED" && canApprove) {
-			add("반려", "secondary", () => decide("reject", {
-				title: "반려",
-				description: "초안으로 되돌립니다. 작업자가 볼 반려 사유를 적어 주세요.",
-				okLabel: "반려",
-				done: "반려했습니다.",
-			}));
-			add("승인", "primary", approve);
-		}
 	}
 
 	// ------------------------------------------------------------ 대화상자
@@ -1026,86 +1023,99 @@ export function createDraftEditor(options) {
 		});
 	}
 
-	function askApproval(conflictCount) {
-		const conflictBox = document.getElementById("approve-conflict");
-		const confirm = document.getElementById("approve-confirm");
-		const note = document.getElementById("approve-note");
-		const noteError = document.getElementById("approve-note-error");
-		conflictBox.hidden = conflictCount === 0;
-		document.getElementById("approve-note-required").hidden = conflictCount === 0;
-		setText(document.getElementById("approve-conflict-text"), `같은 CVE·표준 제품에 조건이 다른 승인 규칙이 ${conflictCount}건 있습니다.`);
-		confirm.checked = false;
-		note.value = "";
-		note.removeAttribute("aria-invalid");
-		noteError.hidden = true;
-		return new Promise((resolve) => {
-			let result = null;
-			const onClick = (event) => {
-				const action = event.target.closest("[data-approve]")?.getAttribute("data-approve");
-				if (action === "cancel") {
-					closeDialog(approveDialog);
-				} else if (action === "ok") {
-					if (conflictCount > 0 && (!confirm.checked || note.value.trim() === "")) {
-						note.setAttribute("aria-invalid", "true");
-						setText(noteError, "상충을 확인하고 사유를 입력해 주세요.");
-						noteError.hidden = false;
-						(confirm.checked ? note : confirm).focus();
-						return;
-					}
-					result = { confirm: conflictCount > 0 && confirm.checked, note: note.value.trim() };
-					closeDialog(approveDialog, "ok");
-				}
-			};
-			approveDialog.addEventListener("click", onClick);
-			openDialog(approveDialog, {
-				onClose: () => {
-					approveDialog.removeEventListener("click", onClick);
-					resolve(result);
-				},
+	let categoriesPromise = null;
+
+	/** 제품 분류(사용 중만). 한 번만 읽는다. */
+	function loadCategories() {
+		if (!categoriesPromise) {
+			categoriesPromise = apiFetch("/api/v1/product-categories").catch((error) => {
+				categoriesPromise = null;
+				throw error;
 			});
-		});
+		}
+		return categoriesPromise;
 	}
 
-	function requestProduct(product) {
-		const vendor = document.getElementById("request-vendor");
-		const name = document.getElementById("request-product");
-		const note = document.getElementById("request-note");
-		const nameError = document.getElementById("request-product-error");
-		vendor.value = product.vendorRaw || "";
-		name.value = product.productRaw || "";
-		note.value = "";
-		name.removeAttribute("aria-invalid");
-		nameError.hidden = true;
+	/** 표준 제품 등록 요청(D-057): 등록할 표준 제품 필수 정보와 메모를 적는다. 원문 이름은 행의 값을 그대로 보낸다. */
+	async function requestProduct(product) {
+		const form = document.getElementById("request-form");
+		const field = (name) => form.elements.namedItem(name);
+		clearFieldErrors(form);
+		setText(document.getElementById("request-raw"),
+			`원문: ${[product.vendorRaw, product.productRaw].filter(Boolean).join(" / ") || "(이름 없음)"}`);
+		const select = field("categoryCode");
+		clear(select).append(el("option", { value: "" }, "선택"));
+		try {
+			for (const category of await loadCategories()) {
+				if (category.active) {
+					select.append(el("option", { value: category.code }, category.label));
+				}
+			}
+		} catch (error) {
+			showFieldErrors(form, [{ field: null, message: "제품 분류를 불러오지 못했습니다. " + describeApiError(error) }]);
+		}
+		field("vendorName").value = product.vendorRaw || "";
+		field("productName").value = product.productRaw || "";
+		field("versionScheme").value = "NUMERIC_DOTTED";
+		field("omittedComponent").value = "ZERO_FILL";
+		field("cpe").value = "";
+		field("purl").value = "";
+		field("note").value = "";
+		const syncOmitted = () => {
+			const numeric = field("versionScheme").value === "NUMERIC_DOTTED";
+			field("omittedComponent").disabled = !numeric;
+			field("omittedComponent").closest(".form-field").hidden = !numeric;
+		};
+		syncOmitted();
+		const onChange = (event) => {
+			if (event.target === field("versionScheme")) {
+				syncOmitted();
+			}
+		};
 		const onClick = async (event) => {
 			const button = event.target.closest("[data-request]");
 			const action = button?.getAttribute("data-request");
 			if (action === "cancel") {
 				closeDialog(requestDialog);
 			} else if (action === "ok") {
-				if (name.value.trim() === "") {
-					name.setAttribute("aria-invalid", "true");
-					setText(nameError, "제품명을 입력해 주세요.");
-					nameError.hidden = false;
-					name.focus();
-					return;
-				}
 				await withBusyButton(button, async () => {
+					const scheme = field("versionScheme").value;
 					try {
 						const result = await apiFetch(revisionPath("product-requests"), {
 							method: "POST",
-							body: { vendorRaw: vendor.value, productRaw: name.value, note: note.value },
+							body: {
+								vendorRaw: product.vendorRaw || null,
+								// 원문 제품명이 빈 행은 등록할 제품명을 요청 이름으로 쓴다.
+								productRaw: product.productRaw || field("productName").value,
+								vendorName: field("vendorName").value,
+								productName: field("productName").value,
+								categoryCode: field("categoryCode").value || null,
+								versionScheme: scheme,
+								omittedComponent: scheme === "NUMERIC_DOTTED" ? field("omittedComponent").value : null,
+								cpe: field("cpe").value || null,
+								purl: field("purl").value || null,
+								note: field("note").value,
+							},
 						});
 						closeDialog(requestDialog, "ok");
-						toast(result.created ? "등록을 요청했습니다." : "같은 요청이 이미 처리 대기 중입니다.");
+						toast(result.created ? "등록을 요청했습니다. 관리자가 승인하면 표준 제품 검색으로 이 행에 연결하세요." : "같은 요청이 이미 처리 대기 중입니다.");
 					} catch (error) {
-						setText(nameError, error.fieldErrors?.[0]?.message || describeApiError(error));
-						nameError.hidden = false;
+						const items = error.fieldErrors?.length > 0 ? error.fieldErrors : [{ field: null, message: describeApiError(error) }];
+						showFieldErrors(form, items.map((item) => item.field === "productRaw" || item.field === "vendorRaw"
+							? { ...item, field: null, message: "원문 이름: " + item.message } : item));
 					}
 				});
 			}
 		};
 		requestDialog.addEventListener("click", onClick);
-		openDialog(requestDialog, { onClose: () => requestDialog.removeEventListener("click", onClick) });
+		requestDialog.addEventListener("change", onChange);
+		openDialog(requestDialog, {
+			initialFocus: field("categoryCode"),
+			onClose: () => {
+				requestDialog.removeEventListener("click", onClick);
+				requestDialog.removeEventListener("change", onChange);
+			},
+		});
 	}
 
 	// ------------------------------------------------------------ 비교 탭
@@ -1143,9 +1153,22 @@ export function createDraftEditor(options) {
 			const draftText = conditionsText(product);
 			const candidateFixed = candidate ? (candidate.fixedVersion || candidate.fixed || "-") : "-";
 			const draftFixed = product.fixedVersion || product.fixedRaw || "-";
+			const candidateName = candidate ? nameText(candidate.vendor, candidate.product) : null;
+			const draftName = nameText(product.vendorRaw, product.productRaw);
+			const nameChanged = candidate && nameKey(candidate.vendor, candidate.product) !== nameKey(product.vendorRaw, product.productRaw);
+			const nameCell = el("td", { className: "cell-wrap" + (nameChanged ? " diff-changed" : "") });
+			if (nameChanged) {
+				nameCell.append(el("div", {}, `후보: ${candidateName}`), el("div", {}, `편집본: ${draftName}`));
+			} else {
+				nameCell.append(el("div", {}, draftName));
+			}
+			if (product.productId) {
+				nameCell.append(el("div", { className: "form-hint" },
+					`표준 제품: ${labels.get(product.productId)?.label || "(연결됨)"}`));
+			}
 			tbody.append(el("tr", {},
 				el("td", { className: "num" }, String(index + 1)),
-				el("td", { className: "cell-wrap" }, [product.vendorRaw, product.productRaw].filter(Boolean).join(" / ") || "-"),
+				nameCell,
 				el("td", { className: "cell-wrap" }, candidateText),
 				el("td", { className: "cell-wrap" + (candidate && candidateText !== draftText ? " diff-changed" : "") }, draftText),
 				el("td", { className: "cell-wrap" + (candidate && candidateFixed !== draftFixed ? " diff-changed" : "") }, `${candidateFixed} / ${draftFixed}`)));
@@ -1164,7 +1187,15 @@ export function createDraftEditor(options) {
 		previousBox.hidden = !previous;
 		if (previous) {
 			const key = (p) => p.productId || nameKey(p.vendorRaw, p.productRaw);
-			const describe = (p) => `${conditionsText(p)}${p.fixedVersion ? ` (해결 ${p.fixedVersion})` : ""}`;
+			// 점검 규칙에 들어가는 값을 모두 비교한다: 조건(표시 포함)·설정 확인·해결 버전(원문)·부가 조건·연결 CVE.
+			const describe = (p) => [
+				(p.conditions || []).map((c) => describeCondition(c)
+					+ ((c.flags || []).length ? ` [${c.flags.map((f) => FLAG_LABELS[f] || f).join(", ")}]` : "")).join(" / ") || "-",
+				p.configCheckRequired ? "설정 확인 필요" : null,
+				p.fixedVersion ? `해결 ${p.fixedVersion}` : (p.fixedRaw ? `해결(원문) ${p.fixedRaw}` : null),
+				p.qualifiers ? `부가 조건 ${p.qualifiers}` : null,
+				(p.cveIds || []).length ? `CVE ${[...p.cveIds].sort().join(", ")}` : null,
+			].filter(Boolean).join(" · ");
 			const before = new Map(previous.products.map((p) => [key(p), p]));
 			const after = new Map(content.products.map((p) => [key(p), p]));
 			const label = (p) => (p.productId && labels.get(p.productId)?.label) || [p.vendorRaw, p.productRaw].filter(Boolean).join(" / ") || "-";
@@ -1173,8 +1204,17 @@ export function createDraftEditor(options) {
 				const old = before.get(k);
 				if (!old) {
 					previousBody.append(el("tr", {}, el("td", {}, "추가"), el("td", { className: "cell-wrap" }, label(p)), el("td", {}, "-"), el("td", { className: "cell-wrap diff-changed" }, describe(p))));
-				} else if (describe(old) !== describe(p)) {
-					previousBody.append(el("tr", {}, el("td", {}, "변경"), el("td", { className: "cell-wrap" }, label(p)), el("td", { className: "cell-wrap" }, describe(old)), el("td", { className: "cell-wrap diff-changed" }, describe(p))));
+				} else if (describe(old) !== describe(p)
+					|| nameKey(old.vendorRaw, old.productRaw) !== nameKey(p.vendorRaw, p.productRaw)) {
+					// 표준 제품이 같아도 원문 제조사·제품 이름을 바꿨으면 변경으로 보인다.
+					const renamed = nameKey(old.vendorRaw, old.productRaw) !== nameKey(p.vendorRaw, p.productRaw);
+					const nameCell = el("td", { className: "cell-wrap" + (renamed ? " diff-changed" : "") }, label(p));
+					if (renamed) {
+						nameCell.append(el("div", { className: "form-hint" },
+							`원문 이름: ${nameText(old.vendorRaw, old.productRaw)} → ${nameText(p.vendorRaw, p.productRaw)}`));
+					}
+					const changed = describe(old) !== describe(p);
+					previousBody.append(el("tr", {}, el("td", {}, "변경"), nameCell, el("td", { className: "cell-wrap" }, describe(old)), el("td", { className: "cell-wrap" + (changed ? " diff-changed" : "") }, describe(p))));
 				} else {
 					same++;
 				}
@@ -1189,7 +1229,11 @@ export function createDraftEditor(options) {
 			if (beforeCves !== afterCves) {
 				previousBody.append(el("tr", {}, el("td", {}, "CVE"), el("td", {}, "-"), el("td", { className: "cell-wrap mono" }, beforeCves), el("td", { className: "cell-wrap mono diff-changed" }, afterCves)));
 			}
-			previousBody.append(el("tr", {}, el("td", { colspan: "4", className: "cell-muted" }, `같은 행 ${same}건`)));
+			const changed = previousBody.childElementCount;
+			previousBody.append(el("tr", {}, el("td", { colspan: "4", className: "cell-muted" },
+				changed === 0
+					? `이전 승인판과 규칙 차이가 없습니다(바뀌지 않은 제품 행 ${same}건). 근거 줄·메모만 바꾼 경우도 여기에 해당합니다.`
+					: `위에 보인 차이 외에 바뀌지 않은 제품 행 ${same}건`)));
 		}
 	}
 
@@ -1227,5 +1271,7 @@ export function createDraftEditor(options) {
 		canLink,
 		/** 저장하지 않은 편집이 있는지(다른 행으로 옮길 때 확인용). */
 		isDirty: () => dirty && editable,
+		/** 비교 탭을 열 때 저장 전 편집 내용까지 반영해 다시 그린다. */
+		refreshCompare: () => renderCompare(),
 	};
 }

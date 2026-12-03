@@ -21,7 +21,9 @@
 	--color-danger: #c62828;
 	--color-info: #175cd3;
 	--color-warning-bg: #fff4e5;
-	--color-danger-bg: #fdecea;
+	--color-danger-bg: #fdecea;
+	--color-danger-bg-hover: #fbd8d4;
+	--color-danger-border: #eeb4ad;
 	--color-info-bg: #eaf1fd;
 	--color-focus: #175cd3;
 
@@ -174,6 +176,12 @@ a:hover {
 	padding: var(--space-2) var(--space-1);
 	background: var(--color-surface);
 	border-right: 1px solid var(--color-border);
+	/* 본문을 내려도 메뉴는 머리글 아래에 고정한다. 메뉴가 화면보다 길면 메뉴만 스크롤한다. */
+	position: sticky;
+	top: var(--header-height);
+	align-self: flex-start;
+	height: calc(100vh - var(--header-height));
+	overflow-y: auto;
 }
 
 .app-nav__group {
@@ -511,9 +519,17 @@ a.app-nav__link:hover {
 	color: var(--color-ink);
 }
 
+/* 반려·사용 중지·효력 종료 등 되돌리기 어려운 작업. 진한 빨강 대신 옅은 붉은 바탕으로 덜 자극적으로 보인다. */
 .button--danger {
-	background: var(--color-danger);
-	color: #ffffff;
+	background: var(--color-danger-bg);
+	border-color: var(--color-danger-border);
+	color: var(--color-danger);
+}
+
+.button--danger:hover {
+	background: var(--color-danger-bg-hover);
+	border-color: var(--color-danger);
+	color: var(--color-danger);
 }
 
 .button--small {
@@ -1054,9 +1070,33 @@ a.app-nav__link:hover {
 
 .review-layout__detail {
 	position: sticky;
-	top: var(--space-2);
-	max-height: calc(100vh - 120px);
+	/* 고정된 머리글 아래에 붙인다 */
+	top: calc(var(--header-height) + var(--space-2));
+	/* --fit-max-height: 화면에서 상세 칸이 시작하는 위치부터 화면 아래까지(fitToViewport). 하단 버튼 줄이 늘 보이게 한다. */
+	max-height: var(--fit-max-height, calc(100vh - var(--header-height) - 2 * var(--space-2)));
 	overflow: auto;
+}
+
+/* 목록을 화면 너비로 보여 주고, 행을 고르면 상세가 목록 자리를 채운다(취약점 목록).
+   [상세 닫기]로 목록으로 돌아간다. */
+.review-layout--expand {
+	grid-template-columns: minmax(0, 1fr);
+}
+
+.review-layout--expand .review-layout__detail {
+	position: static;
+	max-height: none;
+	overflow: visible;
+}
+
+.is-detail-open .hide-in-detail {
+	display: none;
+}
+
+.detail-close {
+	display: flex;
+	justify-content: flex-end;
+	margin-bottom: var(--space-1);
 }
 
 /* 표 안 글자 버튼(행 선택). 밑줄로 눌러 볼 수 있음을 알린다. */
@@ -1241,4 +1281,29 @@ span[aria-invalid="true"] {
 .table .diff-removed {
 	border-left: 3px dashed var(--color-warning);
 	background: var(--color-warning-bg);
+}
+
+/* 추출 검토 상세(스크롤 영역) 안에서 탭 줄은 위에, 편집 탭 버튼 줄은 아래에 고정한다.
+   그림자를 바탕색으로 줘서 카드 안쪽 여백으로 지나가는 내용이 비치지 않게 한다. */
+.tabs--sticky {
+	position: sticky;
+	top: 0;
+	z-index: 5;
+	background: var(--color-surface);
+	box-shadow: 0 calc(-1 * var(--space-2)) 0 var(--color-surface);
+}
+
+.sticky-actions {
+	position: sticky;
+	bottom: 0;
+	z-index: 5;
+	margin-top: var(--space-2);
+	padding: var(--space-1) 0;
+	background: var(--color-surface);
+	border-top: 1px solid var(--color-border);
+	box-shadow: 0 var(--space-2) 0 var(--color-surface);
+}
+
+.sticky-actions:empty {
+	display: none;
 }

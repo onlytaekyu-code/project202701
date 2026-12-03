@@ -106,8 +106,12 @@ public interface ProductMapper {
 
 	// ------------------------------------------------------------------ 등록 요청
 
+	/** 등록 요청. 제안 값(vendorName~purl)은 등록할 표준 제품 정보이며 V010 전 요청처럼 모두 null일 수 있다. */
 	UUID insertRequest(@Param("revisionId") UUID revisionId, @Param("vendorRaw") String vendorRaw,
-			@Param("productRaw") String productRaw, @Param("note") String note, @Param("actorId") UUID actorId);
+			@Param("productRaw") String productRaw, @Param("note") String note, @Param("actorId") UUID actorId,
+			@Param("vendorName") String vendorName, @Param("productName") String productName,
+			@Param("categoryCode") String categoryCode, @Param("versionScheme") String versionScheme,
+			@Param("omittedComponent") String omittedComponent, @Param("cpe") String cpe, @Param("purl") String purl);
 
 	long countRequests(@Param("status") String status);
 

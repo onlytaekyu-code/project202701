@@ -1073,20 +1073,81 @@
       - 권한: 조회는 읽기 전용 이상, 편집·검토 요청·보류·연결·정정·등록 요청은 작업자 이상, 승인·반려·효력 종료·설정은 관리자(`/api/v1/admin/**`는 URL 수준에서도 관리자).
   13. 화면·메뉴:
       - 추출 검토(`/vuln/advisories/review`): 편집 탭(CVE 추가·제외 사유, 제품 행·조건 표·표준 제품 선택·등록 요청, 상충, 재수신 행, 상태별 버튼)과 비교 탭(편집본 대 자동 후보, 정정판이면 이전 승인판)을 추가했다. 같은 공지 후보 표에 [재수신으로 연결]이 생기고, 저장 안 한 편집이 있으면 이동 전에 확인한다.
-      - 취약점 목록(`/vuln/vulnerabilities`, 메뉴 "공지 > 취약점 목록"): 목록, 규칙·출처·판 이력, 효력 종료, 수정 후보 생성.
+      - 취약점 목록(`/vuln/vulnerabilities`, 메뉴 "공지 > 취약점 목록"): 목록, 규칙·출처·판 이력, 효력 종료, 수정 후보 생성. 목록 열은 SCR-05 와이어프레임대로 취약점 ID·제품·영향 범위 요약·해결 버전·출처 수·상태다. 영향 범위 요약은 화면에 보이는 취약점(최대 100개)의 효력 있는 승인 조건을 한 번 더 조회해(제품·조건이 같은 것은 하나, 최대 3개와 전체 수) 상세와 같은 문구로 보인다(main 병합 후 설계 대조로 추가, 2026-12-03).
       - 취약점 설정(`/vuln/settings`, 메뉴 "관리 > 취약점 설정", 관리자): 표준 제품·제품 별칭·등록 요청(대기 건수)·헤더 매핑·추출 규칙 버전 탭.
       - 서버 값은 모두 `textContent`로 넣고 인라인 style은 쓰지 않는다(CSP).
   14. 감사: `ADVISORY_DRAFT_CREATE`, `ADVISORY_DRAFT_SAVE`, `ADVISORY_SUBMIT`, `ADVISORY_APPROVE`, `ADVISORY_REJECT`, `ADVISORY_DEFER`, `ADVISORY_REOPEN`, `ADVISORY_LINK`, `ADVISORY_UNLINK`, `ADVISORY_CORRECTION_CREATE`, `VULN_RULE_RETIRE`, `PRODUCT_STATUS_CHANGE`, `PRODUCT_ALIAS_STATUS_CHANGE`, `PRODUCT_REQUEST_CREATE`, `PRODUCT_REQUEST_RESOLVE`, `IMPORT_MAPPING_UPDATE`. 대상 `ADVISORY`, `AFFECTED_PRODUCT`, `PRODUCT_REQUEST`, `IMPORT_MAPPING`. detail에는 ID·건수·상태만 넣고 공지 문구는 넣지 않는다.
-  15. 단위 테스트(AI 작성·실행, 가상 데이터): `DraftRulesTest` 18, `ProductRulesTest` 8, `NumericVersionsTest` 4, `ProductNamesTest` 3, `PageRulesTest` 4, `VulnerabilityServiceRulesTest` 4, `InternalIdentifierTest` 1(새 42개).
+  15. 단위 테스트(AI 작성·실행, 가상 데이터): `DraftRulesTest` 18, `ProductRulesTest` 8, `NumericVersionsTest` 4, `ProductNamesTest` 3, `PageRulesTest` 4, `VulnerabilityServiceRulesTest` 6, `InternalIdentifierTest` 1(새 44개).
 - 영향 범위:
   - migration·공통: V006~V009, common(`AuditAction`·`AuditObjectType`, `code.vuln` enum 3개).
   - persistence: Mapper 4개(신규 3, `ImportMappingMapper` 확장), `AdvisoryExtractionMapper.xml`(최신 판·재수신 기준).
   - web: `product`·`vulnerability`·`support` 패키지, advisory 편집·승인 서비스와 API, 화면 컨트롤러 2개, `NavItem`.
   - 화면: JSP 3개(review 수정, 신규 2), JS 3개 신규·1개 수정, `app.css`.
   - 문서: DB 데이터 사전, `Doc/DB/sql` 사본.
-- 검증: 단위 테스트 AI 실행 `mvn -o -pl web -am test` 164개 통과(실패 0, 건너뜀 0). Mapper XML 구문, 인터페이스-XML id 대응, `${}` 미사용, resultType 클래스 존재는 AI가 정적으로 확인했다. 앱 기동·DB 적용·화면 동작은 NOT_RUN(개발자 수행 예정): `Doc/CheckList/Project202701_sub01_DEV-02_개발자검증목록.md`. 별도 취약점 점검 DEFERRED
+- 검증: 단위 테스트 AI 실행 `mvn -o -pl web -am test` 166개 통과(실패 0, 건너뜀 0, main 병합 후 2026-12-03). Mapper XML 구문, 인터페이스-XML id 대응, `${}` 미사용, resultType 클래스 존재는 AI가 정적으로 확인했다. 앱 기동·DB 적용·화면 동작은 NOT_RUN(개발자 수행 예정): `Doc/CheckList/Project202701_sub01_DEV-02_개발자검증목록.md`. 별도 취약점 점검 DEFERRED
 - 롤백: 코드 되돌림. V006~V009 적용 후에는 새 migration으로 되돌린다(승인 규칙·감사 연결 데이터는 삭제하지 않음)
 - 결정자: Claude Code(세부 구현)
+
+---
+
+## D-056 관리자 요청 목록 화면(검토 요청·등록 요청)과 추출 검토 화면 보완
+
+- 날짜: 2026-12-03
+- 상태: 구현 기록 (IMPLEMENTED, 개발자 검증 대기). 사용자 지시에 따른 화면·메뉴 변경
+- 사용자 지시(2026-12-03):
+  - "공지추출검토 오른쪽 탭(원문·추출 결과·편집…)과 하단 버튼은 아래로 내려도 보이게 고정, 비교 탭에 제조사/제품명 변경 표시, 편집 탭에 출처 자동 기입"
+  - "관리 아래에 요청 목록을 따로 만들어 등록 요청과 검토 요청을 두고, 모든 관리자 승인은 여기서 관리"
+- 관련: sub01 SCR-04·SCR-05·SCR-17, D-049, D-052, D-055(13항 화면·메뉴 중 설정 화면의 등록 요청 탭을 이 결정으로 옮김)
+- 내용:
+  1. 추출 검토 화면(SCR-04):
+     - 오른쪽 탭 머리줄은 스크롤해도 위에 고정(`tabs--sticky`), 편집 탭 하단 버튼 줄은 아래에 고정(`sticky-actions`).
+     - 비교 탭: 편집본에서 제조사·제품 원문 이름을 바꾸면 "후보: … / 편집본: …"으로 바뀐 표시를 하고, 정정판의 이전 승인판 비교에도 "원문 이름: A → B"를 보인다. 비교 탭을 열 때마다 현재 편집 내용으로 다시 그린다.
+     - 편집 탭 출처: 원문 출처(200자 이하)를 입력란에 미리 채운다. 서버는 입력값이 비었거나 원문 출처와 같으면 따로 저장하지 않는다(`DraftRules.sourceOverride`). 원문 출처가 그대로 효력을 갖는다.
+  2. 관리 > 요청 목록(`/vuln/requests`, 메뉴 "관리" 묶음 첫 항목, 관리자만):
+     - [검토 요청] 탭: 검토 요청(REVIEW_REQUIRED) 상태이고 재수신으로 연결되지 않은 판을 먼저 요청한 순서로 보인다. 열은 요청 시각·요청자, 기준월, 제목, 판(정정 여부), CVE 수(제외 뺌), 제품 행 수, 이 판의 처리 대기 등록 요청 수.
+     - 행을 고르면 오른쪽에 편집본(CVE, 영향 제품·조건·해결 버전·근거, 상충)을 읽기 전용으로 보이고 [승인](상충 있으면 확인·사유 필수)·[반려](사유 필수)를 한다. 표준 제품 미연결 행이 있으면 승인 불가 안내를 보인다. 추출 검토 화면으로 가는 링크를 둔다.
+     - [등록 요청] 탭: 취약점 설정 화면에 있던 표준 제품 등록 요청 처리(등록 완료·반려)를 그대로 옮겼다. 처리하면 검토 요청 탭의 대기 수도 다시 읽는다.
+     - 주소 `?revision=<판 ID>`이면 그 판을 바로 연다.
+  3. 추출 검토 편집 탭에서 관리자 [승인]·[반려] 버튼과 승인 대화상자를 뺐다. 검토 요청 상태이면 "관리 > 요청 목록에서 승인·반려" 안내를 보이고, 관리자에게는 요청 목록으로 가는 링크를 준다. 작업자의 [검토 요청]·[추가자료 필요]·[다시 열기]는 편집 탭에 그대로 둔다.
+  4. 취약점 설정 화면에서 등록 요청 탭을 뺐다(표준 제품·제품 별칭·헤더 매핑·추출 규칙 버전만). 두 관리자 화면이 같이 쓰는 목록·제품 선택기·한 줄 입력·탭 코드는 `admin-common.js`로 옮겼다.
+  5. API(신규, `/api/v1/admin/**`라 URL 수준에서도 관리자, 서비스에도 `hasRole('ADMIN')`):
+     - `GET /api/v1/admin/review-requests?page&size`(PageRules 20/50/100), `GET /api/v1/admin/review-requests/pending-count`.
+     - 승인·반려는 기존 `POST /api/v1/advisory-revisions/{id}/approve|reject`를 그대로 쓴다(상태·`expectedRowVersion` 검사, 409, 감사 기록 변화 없음).
+  6. 쿼리: `AdvisoryDraftMapper.countReviewRequests`·`selectReviewRequests`(모두 `#{}` 바인딩, LIMIT/OFFSET 바인딩). 편집본 jsonb는 배열일 때만 센다. 새 migration 없음.
+- 영향 범위:
+  - persistence: `DraftRows.ReviewRequestRow`, `AdvisoryDraftMapper`(.java·.xml).
+  - web: `AdvisoryDraftService.reviewRequests·reviewRequestCount`, `DraftViews.ReviewRequestView`·`ReviewState.originSource`, `DraftRules.sourceOverride`, `AdvisoryDraftApiController`, 신규 `AdminRequestPageController`, `NavItem.REQUESTS`.
+  - 화면: 신규 `vuln/requests/requests.jsp`·`vuln-requests.js`·`admin-common.js`, 수정 `review.jsp`·`settings.jsp`·`advisory-draft.js`·`advisory-review.js`·`vuln-settings.js`·`app.css`.
+- 검증: 단위 테스트 AI 실행 `mvn -o -pl web -am test` 169개 통과(실패 0, 건너뜀 0). 새 테스트 `DraftRulesTest.sourceOverrideKeepsOnlyValuesDifferentFromOrigin`, `NavItemTest` 2개. JS는 `node --check` 구문 확인만 했다. 화면·DB 조회·승인 흐름은 NOT_RUN (개발자 수행 예정).
+- 롤백: 코드 되돌림(DB 변경 없음).
+- 결정자: 박소명(화면 구성 지시), Claude Code(세부 구현)
+
+---
+
+## D-057 제품 등록 요청에 표준 제품 정보를 함께 받고, 승인하면 바로 등록
+
+- 날짜: 2026-12-03
+- 상태: 사용자 결정 + 구현 기록 (IMPLEMENTED, 개발자 검증 대기)
+- 사용자 지시(2026-12-03): "등록 요청은 표준 제품을 등록하는 것이고 표준 제품 등록은 관리자 승인을 받기로 했는데, 승인할 때 표준 제품을 연결하는 것이 어색하다. 등록 요청할 때 표준 제품 필수 정보와 메모를 입력하고, 승인하면 바로 등록되게."
+- 관련: sub01 SCR-04·SCR-17, §6.1(product_master), D-047-6(일부 대체), D-050, D-052-7, D-056
+- D-047-6과의 관계: 표준 제품은 여전히 관리자 승인으로만 생기고, 등록 뒤 작업자가 편집 탭에서 표준 제품을 검색해 연결하는 흐름도 그대로다(관리자 승인으로 편집본에 자동 연결하는 안은 구현 후 사용자 지시로 뺐다, 아래 4).
+- 내용:
+  1. 등록 요청(작업자, 추출 검토 편집 탭 [등록 요청]): 원문 제조사·제품명(행 값 그대로)과 함께 등록할 표준 제품의 제조사명·제품명(원문으로 미리 채움)·분류·버전 비교 방식·생략 자리 처리(숫자 점일 때)를 필수로, CPE·PURL을 선택으로, 메모를 적는다. 서버는 표준 제품 등록과 같은 규칙(`ProductRules.errors`)으로 검사하고, 같은 정규화 이름의 표준 제품이 이미 있으면 409(검색해 연결하라는 안내)로 거부한다. 같은 판·같은 원문 이름의 대기 요청이 있으면 그 요청을 돌려준다(기존 멱등 유지).
+  2. 승인(관리자, 관리 > 요청 목록 > 등록 요청 탭 [승인]): 대화상자에 요청 정보가 채워지고 관리자가 고칠 수 있다.
+     - "요청 내용으로 표준 제품 등록"(CREATE): 그 값으로 표준 제품을 등록한다(관리자 등록과 같은 검사·이름 잠금·이력·감사 `PRODUCT_CREATE`). 같은 이름이 있으면 409이고, 관리자가 "이미 있는 표준 제품에 연결"(LINK)로 바꿔 처리한다.
+     - 원문 이름이 표준 제품명과 다르고 [별칭 함께 등록]이 켜져 있으면 원문 이름을 별칭으로 추가한다.
+     - 반려(REJECT)는 사유 필수로 그대로다. API action 값은 `CREATE`·`LINK`·`REJECT`(이전 `REGISTER`는 `LINK`로 바뀜).
+  3. V010 전 요청(제안 정보 없음)은 승인 대화상자에 원문 이름만 채워지고 관리자가 나머지를 입력한다.
+  4. 편집본 자동 연결은 하지 않는다(2026-12-03 사용자 지시 "저 부분은 빼줘"로 구현 후 제거). 승인 응답은 처리한 요청 정보다.
+  5. DB: V010 `product_request`에 `vendor_name`, `product_name`, `category_code`(FK product_category), `version_scheme`, `omitted_component`, `cpe`, `purl` 추가. `ck_product_request_proposal`은 제안 값이 모두 없거나(V010 전 요청) 필수 값을 모두 갖추게 하고(NULL이 섞여 통과하지 않도록 IS NOT NULL 명시) 형식은 V006 `product_master`와 같다. 웹 계정에는 새 컬럼 INSERT 권한만 준다. 적용된 V001~V009는 바꾸지 않았다.
+- 영향 범위:
+  - migration: V010(사본 `Doc/DB/sql`), 데이터 사전 `product_request`, DB 환경 명세 V001~V010.
+  - persistence: `ProductMapper`(insertRequest, requestColumns), `ProductRows.RequestRow`.
+  - web: `ProductService`(createRequest, resolveRequest, insertProduct 공통화), `ProductRules.isEmpty·sameName`, `ProductModels`(RequestView.proposal, ResolveCommand.input), `AdvisoryDraftService.requestProduct`, API 두 곳.
+  - 화면: `review.jsp`·`advisory-draft.js`(등록 요청 대화상자), `requests.jsp`·`vuln-requests.js`(등록할 표준 제품 열, 승인 대화상자).
+- 검증: 단위 테스트 AI 실행 `mvn -o -pl web -am test` 171개 통과(실패 0, 건너뜀 0, 자동 연결 제거 후). 새 테스트 `ProductRulesTest` 2개(sameName, isEmpty). JS는 `node --check`만. V010 적용·화면·승인 흐름은 NOT_RUN (개발자 수행 예정, 검증 목록 A2·A3·C9·G1·G2·G2-1·G2-2).
+- 롤백: 코드 되돌림. V010 적용 후에는 새 migration으로 컬럼·제약을 지운다(요청 데이터는 남김).
+- 결정자: 박소명(요청·승인 방식 지시, 자동 연결 제외), Claude Code(세부 구현)
 
 ---
 

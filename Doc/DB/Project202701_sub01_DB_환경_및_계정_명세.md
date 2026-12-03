@@ -133,10 +133,10 @@ java -jar db-migration\target\project202701-db-migration-0.0.1-SNAPSHOT.jar
 ```
 
 - `Read-Host`로 입력하면 비밀번호가 PowerShell 명령 이력에 남지 않는다. `$env:` 변수는 해당 PowerShell 창에서만 유효하다.
-- 기대 결과: `V001`(공통 테이블), `V002`(웹 권한), `V003`(업로드 기록, DEV-01-01), `V004`(매핑·수신 행, DEV-01-02)가 순서대로 적용되고 정상 종료. 다시 실행하면 추가 적용 없이 정상 종료.
+- 기대 결과: `V001`(공통 테이블), `V002`(웹 권한), `V003`(업로드 기록, DEV-01-01), `V004`(매핑·수신 행, DEV-01-02), `V005`(추출 후보, DEV-01), `V006`~`V010`(표준 제품·편집·승인·정정·양식 이름·등록 요청 정보, DEV-02)이 순서대로 적용되고 정상 종료. 다시 실행하면 추가 적용 없이 정상 종료.
 - 확인: `SELECT installed_rank, version, description, success FROM app.flyway_schema_history ORDER BY installed_rank;`
 - 이전 계획 migration(`db/migration-legacy`, V001~V011)은 Flyway 위치에 없어 적용되지 않는다.
-- Eclipse에서 실행할 때는 Project > Clean 후 `db-migration/target/classes/db/migration`에 V001·V002만 있는지 확인한다. 이전 빌드 출력이 남아 있으면 이전 계획 파일이 함께 적용된다.
+- Eclipse에서 실행할 때는 Project > Clean 후 `db-migration/target/classes/db/migration`에 현행 파일(V001~V010)만 있는지 확인한다. 이전 빌드 출력이 남아 있으면 이전 계획 파일이 함께 적용된다.
 - 이전 계획 DB가 정리되지 않은 채 실행하면 Flyway 검증(`validate-on-migrate`)이 V001 checksum 불일치로 중단한다. 이 경우 4.1-3을 먼저 수행한다.
 - `app` 스키마가 없으면 실패한다(`spring.flyway.create-schemas=false`). 4절을 먼저 수행한다.
 - Eclipse: Run Configurations > `MigrationApplication` > Environment 탭에 3절 환경변수. "Shared file"로 저장하지 않는다(비밀번호가 저장소에 들어감).
@@ -148,7 +148,7 @@ java -jar db-migration\target\project202701-db-migration-0.0.1-SNAPSHOT.jar
 | `system` | system | ADMIN |
 | `admin` | admin | ADMIN |
 
-1. migration V001~V002가 적용된 뒤, pgAdmin 등에서 `project202701` DB에 관리자 계정 또는 `p27_migration`으로 접속한다.
+1. 5절 migration이 끝난 뒤(현행 V001~V010 모두 적용. 스크립트는 V001의 테이블만 쓰므로 V003 이후 migration과 순서 관계 없음), pgAdmin 등에서 `project202701` DB에 관리자 계정 또는 `p27_migration`으로 접속한다.
 2. `Doc/DB/sql/01_admin_user.sql`의 비밀번호 자리에 각 계정의 비밀번호를 적고 실행한다(각 72바이트 이하).
 3. 파일 끝 확인 조회에서 2건, `enabled = true`, `role_code = ADMIN`, `hash_prefix = $2a$12$`인지 확인한다.
 
@@ -215,8 +215,8 @@ DROP ROLE IF EXISTS p27_collector;
 | `Doc/DB/Project202701_sub01_DB_데이터사전.md` | 테이블·컬럼·권한 |
 | `Doc/DB/sql/00_bootstrap.sql` | 계정(`p27_migration`, `p27_web`)·DB·스키마 초기 구성 (psql 전용) |
 | `Doc/DB/sql/01_admin_user.sql` | 기본 관리자 계정 2개 생성, migration 적용 후 1회. 비밀번호는 실행 전에 직접 기입 |
-| `Doc/DB/sql/V001__*.sql` ~ `V004__*.sql` | migration 문서용 사본(원본 + 머리말 4줄). **직접 실행 금지** |
-| `db-migration/src/main/resources/db/migration/` | Flyway migration. 현재 V001~V005 |
+| `Doc/DB/sql/V001__*.sql` ~ `V010__*.sql` | migration 문서용 사본(원본 + 머리말 4줄). **직접 실행 금지** |
+| `db-migration/src/main/resources/db/migration/` | Flyway migration. 현재 V001~V010 (V006~V010은 DEV-02, D-055·D-057) |
 | `db-migration/src/main/resources/db/migration-legacy/` | 이전 계획 migration V001~V011 보관(적용하지 않음) |
 | `Doc/CheckList/Project202701_sub01_DEV-00_개발자검증목록.md` | DEV-00 개발자 검증 목록 |
 
@@ -232,3 +232,7 @@ DROP ROLE IF EXISTS p27_collector;
 | 2026-12-02 | 개발자 검증 통과(VERIFIED) |
 | 2026-12-02 | V003 업로드 기록(`upload_batch`) 추가(sub01 DEV-01-01). 공지 업로드 전 시스템 설정에서 파일 저장 위치 지정 필요 |
 | 2026-12-02 | V004 공지 매핑·수신 행(`import_mapping`, `advisory_receipt`, `upload_batch` 매핑 컬럼) 추가(sub01 DEV-01-02) |
+| 2026-12-03 | 11절 파일 목록을 V001~V009로 갱신(DEV-02 migration V006~V009 추가, D-055) |
+| 2026-12-03 | 5절 기대 결과·Eclipse 확인 파일을 V001~V009로 갱신 |
+| 2026-12-03 | 6절·`01_admin_user.sql` 실행 시점 문구를 "migration 적용 후(최신까지)"로 명확히 함 |
+| 2026-12-03 | V010(등록 요청 표준 제품 정보, D-057) 추가에 맞춰 5절 기대 결과·Eclipse 확인 파일, 6절 실행 시점, 11절 파일 목록을 V001~V010으로 갱신 |

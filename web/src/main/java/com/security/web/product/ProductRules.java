@@ -74,6 +74,19 @@ public final class ProductRules {
 		return errors;
 	}
 
+	/** 제안 값이 하나도 없는지(V010 전 요청). */
+	public static boolean isEmpty(ProductInput input) {
+		return input == null || (input.vendorName() == null && input.productName() == null && input.categoryCode() == null
+				&& input.versionScheme() == null && input.omittedComponent() == null && input.cpe() == null
+				&& input.purl() == null);
+	}
+
+	/** 정규화한 제조사·제품명이 같은지(원문 이름을 별칭으로 넣을 필요가 있는지 판단). */
+	public static boolean sameName(String vendorA, String productA, String vendorB, String productB) {
+		return ProductNames.normalize(vendorA).equals(ProductNames.normalize(vendorB))
+				&& ProductNames.normalize(productA).equals(ProductNames.normalize(productB));
+	}
+
 	/** 별칭 입력 검사. 제조사 별칭은 비워 둘 수 있다. */
 	public static List<FieldErrorItem> aliasErrors(String vendorAlias, String productAlias) {
 		List<FieldErrorItem> errors = new ArrayList<>();

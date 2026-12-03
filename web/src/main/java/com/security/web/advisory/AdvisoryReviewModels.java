@@ -44,7 +44,7 @@ public final class AdvisoryReviewModels {
 	/** 공지 판 요약. */
 	public record RevisionView(UUID id, UUID advisoryId, int revNo, String status, String rulesVersion,
 			OffsetDateTime extractedAt, String extractedBy, int cveCount, int candidateCount, boolean affectedSection,
-			boolean attachmentOnly, boolean truncated, int rowVersion) {
+			boolean attachmentOnly, boolean truncated, int rowVersion, boolean linked) {
 	}
 
 	/** CVE 후보. */

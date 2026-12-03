@@ -4,9 +4,9 @@
   sub01 SCR-04 공지 추출 검토(AdvisoryReviewPageController, DEV-02-01·02·03). 작업자 이상.
   - 왼쪽: 적재한 공지(수신 행) 목록. 오른쪽: 원문 / 추출 결과 / 편집 / 비교 / 같은 공지 후보 탭.
   - advisory-review.js가 /api/v1/advisory-reviews로 읽고, 후보 추출·다시 추출·일괄 추출을 호출한다.
-  - advisory-draft.js가 편집 탭(편집본·검토 요청·승인·반려·추가자료 필요)과 비교 탭, 재수신 연결을 맡는다(D-052).
+  - advisory-draft.js가 편집 탭(편집본·검토 요청·추가자료 필요. 승인·반려는 요청 목록, D-056)과 비교 탭, 재수신 연결을 맡는다(D-052).
   - 추출 결과는 자동 후보이며 판정에 쓰지 않는다. 승인한 편집본만 점검 규칙이 된다.
-  - data-can-approve는 승인·반려 버튼 표시용이며 실제 권한은 API가 검사한다.
+  - data-can-approve는 관리자에게 요청 목록 링크를 보일지 정하는 표시용이며 실제 권한은 API가 검사한다.
   - 조건 오류는 입력 영역과 분리한 오류 상자에 모은다. 서버 값은 스크립트가 textContent로만 넣는다.
 --%>
 <!DOCTYPE html>
@@ -115,7 +115,7 @@
 						<div id="detail-notices"></div>
 						<div id="detail-actions" class="form-actions"></div>
 
-						<div class="tabs" role="tablist" aria-label="공지 상세">
+						<div class="tabs tabs--sticky" role="tablist" aria-label="공지 상세">
 							<button type="button" class="tabs__tab" role="tab" id="tab-source" aria-controls="panel-source" aria-selected="true">원문</button>
 							<button type="button" class="tabs__tab" role="tab" id="tab-extract" aria-controls="panel-extract" aria-selected="false" tabindex="-1">추출 결과</button>
 							<button type="button" class="tabs__tab" role="tab" id="tab-edit" aria-controls="panel-edit" aria-selected="false" tabindex="-1">편집</button>
@@ -204,7 +204,7 @@
 								<div id="draft-conflicts"></div>
 								<div id="draft-linked"></div>
 							</div>
-							<div id="draft-actions" class="form-actions"></div>
+							<div id="draft-actions" class="form-actions sticky-actions"></div>
 						</div>
 
 						<div id="panel-compare" class="tabs__panel" role="tabpanel" aria-labelledby="tab-compare" hidden>
@@ -315,52 +315,63 @@
 			</form>
 		</dialog>
 
-		<dialog id="approve-dialog" class="dialog" aria-labelledby="approve-title">
-			<form method="dialog" id="approve-form" novalidate>
-				<div class="dialog__header">
-					<h2 id="approve-title" class="dialog__title">승인</h2>
-				</div>
-				<div class="dialog__body">
-					<p>편집본을 점검 규칙으로 확정합니다. 승인한 규칙은 바꿀 수 없고, 고칠 때는 취약점 목록에서 정정판을 만듭니다.</p>
-					<div id="approve-conflict" hidden>
-						<p class="alert alert--warning" id="approve-conflict-text"></p>
-						<div class="checkbox-field">
-							<input id="approve-confirm" name="confirmConflict" type="checkbox">
-							<label for="approve-confirm">상충을 확인했습니다. 두 규칙 모두 유지하고 점검에서는 확인 필요로 처리합니다.</label>
-						</div>
-					</div>
-					<div class="form-field">
-						<label class="form-label" for="approve-note">메모 <span id="approve-note-required" class="required-mark" aria-hidden="true" hidden>*</span></label>
-						<textarea id="approve-note" name="note" class="textarea" rows="3" maxlength="1000" aria-describedby="approve-note-error"></textarea>
-						<p id="approve-note-error" class="form-error" hidden></p>
-					</div>
-				</div>
-				<div class="dialog__footer">
-					<button type="button" class="button button--secondary" data-approve="cancel" data-autofocus>취소</button>
-					<button type="button" class="button button--primary" data-approve="ok">승인</button>
-				</div>
-			</form>
-		</dialog>
-
-		<dialog id="request-dialog" class="dialog" aria-labelledby="request-title">
+		<dialog id="request-dialog" class="dialog dialog--wide" aria-labelledby="request-title">
 			<form method="dialog" id="request-form" novalidate>
 				<div class="dialog__header">
 					<h2 id="request-title" class="dialog__title">표준 제품 등록 요청</h2>
 				</div>
 				<div class="dialog__body">
-					<p class="form-hint">찾는 표준 제품이 없을 때 관리자에게 등록을 요청합니다. 관리자가 등록하면 다시 검색해 연결합니다.</p>
-					<div class="form-field">
-						<label class="form-label" for="request-vendor">제조사(원문)</label>
-						<input id="request-vendor" name="vendorRaw" type="text" class="input" maxlength="200" autocomplete="off">
-					</div>
-					<div class="form-field">
-						<label class="form-label" for="request-product">제품명(원문) <span class="required-mark" aria-hidden="true">*</span></label>
-						<input id="request-product" name="productRaw" type="text" class="input" maxlength="200" autocomplete="off" aria-describedby="request-product-error">
-						<p id="request-product-error" class="form-error" hidden></p>
-					</div>
-					<div class="form-field">
-						<label class="form-label" for="request-note">메모</label>
-						<textarea id="request-note" name="note" class="textarea" rows="2" maxlength="1000"></textarea>
+					<p class="form-hint">찾는 표준 제품이 없을 때 등록할 표준 제품 정보를 적어 관리자에게 요청합니다. 관리자가 승인하면 표준 제품이 바로 등록되고, 그 뒤 표준 제품 검색으로 이 행에 연결합니다.</p>
+					<p id="request-raw" class="cell-wrap"></p>
+					<div class="error-summary" role="alert" tabindex="-1" hidden></div>
+					<div class="form-grid">
+						<div class="form-field">
+							<label class="form-label" for="rq-vendorName">제조사 <span class="required-mark" aria-hidden="true">*</span></label>
+							<input id="rq-vendorName" name="vendorName" type="text" class="input" maxlength="200" autocomplete="off" aria-describedby="rq-vendorName-error">
+							<p id="rq-vendorName-error" class="form-error" hidden></p>
+						</div>
+						<div class="form-field">
+							<label class="form-label" for="rq-productName">제품 <span class="required-mark" aria-hidden="true">*</span></label>
+							<input id="rq-productName" name="productName" type="text" class="input" maxlength="200" autocomplete="off" aria-describedby="rq-productName-error">
+							<p id="rq-productName-error" class="form-error" hidden></p>
+						</div>
+						<div class="form-field">
+							<label class="form-label" for="rq-categoryCode">분류 <span class="required-mark" aria-hidden="true">*</span></label>
+							<select id="rq-categoryCode" name="categoryCode" class="select" aria-describedby="rq-categoryCode-error"></select>
+							<p id="rq-categoryCode-error" class="form-error" hidden></p>
+						</div>
+						<div class="form-field">
+							<label class="form-label" for="rq-versionScheme">버전 비교 방식 <span class="required-mark" aria-hidden="true">*</span></label>
+							<select id="rq-versionScheme" name="versionScheme" class="select" aria-describedby="rq-versionScheme-error">
+								<option value="NUMERIC_DOTTED">숫자 점(예: 2.4.62)</option>
+								<option value="VENDOR_DEFINED">제조사 고유 표기(정확히 같을 때만)</option>
+								<option value="UNSUPPORTED">비교 불가(확인 필요)</option>
+							</select>
+							<p id="rq-versionScheme-error" class="form-error" hidden></p>
+						</div>
+						<div class="form-field">
+							<label class="form-label" for="rq-omittedComponent">생략한 자리 <span class="required-mark" aria-hidden="true">*</span></label>
+							<select id="rq-omittedComponent" name="omittedComponent" class="select" aria-describedby="rq-omittedComponent-error">
+								<option value="ZERO_FILL">0으로 채움(2.4 = 2.4.0)</option>
+								<option value="AS_WRITTEN">쓴 그대로(2.4는 2.4 계열)</option>
+							</select>
+							<p id="rq-omittedComponent-error" class="form-error" hidden></p>
+						</div>
+						<div class="form-field">
+							<label class="form-label" for="rq-cpe">CPE</label>
+							<input id="rq-cpe" name="cpe" type="text" class="input mono" maxlength="500" autocomplete="off" placeholder="cpe:2.3:a:..." aria-describedby="rq-cpe-error">
+							<p id="rq-cpe-error" class="form-error" hidden></p>
+						</div>
+						<div class="form-field">
+							<label class="form-label" for="rq-purl">PURL</label>
+							<input id="rq-purl" name="purl" type="text" class="input mono" maxlength="500" autocomplete="off" placeholder="pkg:type/namespace/name" aria-describedby="rq-purl-error">
+							<p id="rq-purl-error" class="form-error" hidden></p>
+						</div>
+						<div class="form-field form-field--wide">
+							<label class="form-label" for="rq-note">메모(관리자에게)</label>
+							<textarea id="rq-note" name="note" class="textarea" rows="2" maxlength="1000" aria-describedby="rq-note-error"></textarea>
+							<p id="rq-note-error" class="form-error" hidden></p>
+						</div>
 					</div>
 				</div>
 				<div class="dialog__footer">

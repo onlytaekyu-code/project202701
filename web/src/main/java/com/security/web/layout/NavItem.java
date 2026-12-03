@@ -11,7 +11,7 @@ import com.security.common.code.RoleCode;
  * 메뉴 표시는 편의 기능이며 접근 제어가 아니다. 실제 권한은 {@code SecurityConfiguration}과 각 컨트롤러가 검사한다.
  * <ul>
  * <li>{@link MenuSet#VULN}: 침해예방 취약점 관리(sub01 설계서 §2.3). 단계별로 구현된 화면만 추가한다
- * (sub01 §1.2·§2.4 빈 메뉴 금지). DEV-01-01에서 공지 업로드와 시스템 설정(D-039-2), DEV-01-03에서 업로드 이력, DEV-02-01에서 추출 검토, DEV-02(D-052)에서 취약점 목록·취약점 설정을 추가했다.</li>
+ * (sub01 §1.2·§2.4 빈 메뉴 금지). DEV-01-01에서 공지 업로드와 시스템 설정(D-039-2), DEV-01-03에서 업로드 이력, DEV-02-01에서 추출 검토, DEV-02(D-052)에서 취약점 목록·취약점 설정, 이어서 요청 목록(관리자 승인, D-056)을 추가했다.</li>
  * <li>{@link MenuSet#ON_HOLD}: 보류된 이전 계획(설계서 v1.4 §1)의 메뉴. 화면에 표시하지 않는다(D-033).
  * 항목은 보류 계획 재개 시 참고하도록 남긴다.</li>
  * </ul>
@@ -40,6 +40,7 @@ public enum NavItem {
 	HISTORY(MenuSet.ON_HOLD, null, "이력", "/history", false, RoleCode.VIEWER),
 	REPORTS(MenuSet.ON_HOLD, null, "보고서", "/reports", false, RoleCode.VIEWER),
 	AUDIT(MenuSet.ON_HOLD, "관리", "감사 로그", "/admin/audit", false, RoleCode.ADMIN, RoleCode.AUDITOR),
+	REQUESTS(MenuSet.VULN, "관리", "요청 목록", "/vuln/requests", true, RoleCode.ADMIN),
 	VULN_SETTINGS(MenuSet.VULN, "관리", "취약점 설정", "/vuln/settings", true, RoleCode.ADMIN),
 	SETTINGS(MenuSet.VULN, "관리", "시스템 설정", "/admin/settings", true, RoleCode.ADMIN);
 

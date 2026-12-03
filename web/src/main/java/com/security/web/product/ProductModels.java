@@ -62,21 +62,29 @@ public final class ProductModels {
 	public record AliasCommand(UUID productId, String vendorAlias, String productAlias, boolean confirmConflict) {
 	}
 
+	/**
+	 * 등록 요청.
+	 *
+	 * @param proposal              등록할 표준 제품 제안 값(D-057). V010 전 요청은 null
+	 * @param proposalCategoryLabel 제안 분류 이름
+	 */
 	public record RequestView(UUID id, UUID revisionId, UUID receiptId, String reportMonth, Integer rowNumber,
 			String vendorRaw, String productRaw, String note, String status, UUID productId, String productLabel,
 			String resolveNote, String requestedBy, OffsetDateTime requestedAt, String resolvedBy,
-			OffsetDateTime resolvedAt, int rowVersion) {
+			OffsetDateTime resolvedAt, int rowVersion, ProductRules.ProductInput proposal,
+			String proposalCategoryLabel) {
 	}
 
 	/**
-	 * 등록 요청 처리.
+	 * 등록 요청 처리(D-057).
 	 *
-	 * @param action    REGISTER(표준 제품 연결) 또는 REJECT(사유 필수)
-	 * @param productId REGISTER일 때 연결할 사용 중 표준 제품
-	 * @param addAlias  REGISTER일 때 요청 원문 이름을 별칭으로 함께 등록할지
+	 * @param action    CREATE(input으로 표준 제품을 새로 등록), LINK(이미 있는 표준 제품 연결), REJECT(사유 필수)
+	 * @param productId LINK일 때 연결할 사용 중 표준 제품
+	 * @param input     CREATE일 때 등록할 표준 제품(요청 제안 값을 관리자가 확인·수정한 값)
+	 * @param addAlias  CREATE·LINK일 때 요청 원문 이름을 별칭으로 함께 등록할지(표준 제품명과 같으면 건너뜀)
 	 */
-	public record ResolveCommand(String action, UUID productId, String note, boolean addAlias,
-			Integer expectedRowVersion) {
+	public record ResolveCommand(String action, UUID productId, ProductRules.ProductInput input, String note,
+			boolean addAlias, Integer expectedRowVersion) {
 	}
 
 	/**

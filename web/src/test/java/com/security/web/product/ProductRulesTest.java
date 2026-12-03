@@ -97,6 +97,23 @@ class ProductRulesTest {
 		assertThat(ProductService.impactOf(List.of(), "NUMERIC_DOTTED").impact().affectedRuleCount()).isZero();
 	}
 
+	@Test
+	void sameNameComparesNormalizedVendorAndProduct() {
+		assertThat(ProductRules.sameName(" example  CORP", "Sample Server", "Example Corp", "sample server")).isTrue();
+		assertThat(ProductRules.sameName(null, "Sample", "", "SAMPLE")).isTrue();
+		assertThat(ProductRules.sameName("Example", "Sample", "Example", "Sample Pro")).isFalse();
+		assertThat(ProductRules.sameName("Other", "Sample", "Example", "Sample")).isFalse();
+	}
+
+	@Test
+	void proposalIsEmptyOnlyWhenEveryValueIsMissing() {
+		assertThat(ProductRules.isEmpty(null)).isTrue();
+		assertThat(ProductRules.isEmpty(input(null, null, null, null, null, null, null))).isTrue();
+		assertThat(ProductRules.isEmpty(input(null, null, null, null, null, null, "pkg:generic/x/y"))).isFalse();
+		assertThat(ProductRules.isEmpty(input("Example", "Sample", "WEB_WAS", "UNSUPPORTED", null, null, null)))
+				.isFalse();
+	}
+
 	private static RuleValueRow row(UUID id, String lower, String upper, String exact, String branch) {
 		RuleValueRow row = new RuleValueRow();
 		row.affectedProductId = id;

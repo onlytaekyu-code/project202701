@@ -109,6 +109,15 @@ public final class ProductRows {
 		public String resolvedByLogin;
 		public OffsetDateTime resolvedAt;
 		public int rowVersion;
+		/** 등록할 표준 제품 제안 값(V010). V010 전 요청은 모두 null */
+		public String vendorName;
+		public String productName;
+		public String categoryCode;
+		public String categoryLabel;
+		public String versionScheme;
+		public String omittedComponent;
+		public String cpe;
+		public String purl;
 	}
 
 }
