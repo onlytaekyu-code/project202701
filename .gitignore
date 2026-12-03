@@ -37,6 +37,12 @@ build/
 .claude/settings.local.json
 .playwright-mcp/
 
+### 개발 PC DB 접속 설정 (비밀번호 포함, D-055) ###
+/web/config/
+/db-migration/config/
+/collector/config/
+/config/
+
 ### Office 잠금 파일 ###
 ~$*
 AGENTS.md

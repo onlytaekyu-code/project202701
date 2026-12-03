@@ -109,7 +109,6 @@
       "Bash(./mvnw.cmd -o -pl * -am test -Dtest=*)",
       "Bash(mvnw.cmd -o -pl * -am test -Dtest=*)",
       "WebFetch",
-      "mcp__db-dev",
       "Bash(java -version)",
       "Bash(javac -version)",
       "Bash(npm install -g:*)",

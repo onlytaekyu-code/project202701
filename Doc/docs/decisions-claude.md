@@ -147,7 +147,7 @@
 ## D-008 DB 계정 분리 및 접속 설정
 
 - 날짜: 2026-11-27 (결정 2026-11-27)
-- 상태: 결정
+- 상태: 결정. 일부 대체: 접속 정보 "환경변수 전용"은 D-055(개발 PC는 모듈별 `config/application.properties` 허용)
 - 관련: DEV-00 WP-00-02, 기획안 v0.3 §7(데이터 원칙, DB 역할)·§12.2, CLAUDE.md §4·§8.2, T-28, T-32
 - 충돌 내용: 기획안은 migration(DDL) 계정과 web/collector 런타임 계정을 분리하도록 요구한다. web `application.properties`에는 구 테스트 DB(192.168.56.101, `testuser`) 주소와 기본 비밀번호가 남아 있었고, 주석("환경변수 권장")과 실제 설정(기본 비밀번호 사용)이 맞지 않았다.
 - 대안:
@@ -618,7 +618,7 @@
   1. 현행 개발 대상·기준 문서를 sub01로 바꾼다(§1, §2.1). 이전 계획 문서와 v1.6 지침은 보류 참고로 둔다.
   2. 충돌 처리(§2.2): sub01과 겹치면 sub01을 따른다. sub01이 기존 우선으로 정한 항목(기술 스택, URL·응답 규칙, 디자인 시스템, 패키지·폴더 구조, 인증·인가 체계)은 기존을 따른다.
   3. (2026-12-02 D-043으로 변경: AI가 단위 테스트를 실행해 결과를 보고) 테스트(§0, §6.2, §10, §11): AI는 기능별 JUnit 단위 테스트(`src/test`)를 작성한다. 모든 테스트 실행과 결과 확인은 개발자가 한다. 통합 테스트 모듈·DB/앱 기동 테스트·E2E 스크립트·CI 설정은 AI가 만들지 않는다. hookify `block-test-sources`는 `integration-tests`만 막도록 바꿨고 `block-test-build-run`(test·package 등 Maven 실행, 앱 기동, psql·flyway)은 그대로 둔다.
-  4. db-dev(§8, §13.2): sub01 §8.3에 맞춰 승인된 개발 DB의 스키마·메타데이터 읽기 조회와 migration 검토를 허용한다. 업무 데이터 조회·DML·DDL·migration 실행·운영 DB 접근은 금지한다.
+  4. (대체: D-056, db-dev 삭제) db-dev(§8, §13.2): sub01 §8.3에 맞춰 승인된 개발 DB의 스키마·메타데이터 읽기 조회와 migration 검토를 허용한다. 업무 데이터 조회·DML·DDL·migration 실행·운영 DB 접근은 금지한다.
   5. 불변 제약(§4): sub01 기준으로 바꿨다(웹·서버의 대상 접속 금지, 읽기 전용 오프라인 수집기, 공통 입력 서비스, 스냅샷 기반 판별·자동값 불변, 추정 금지·UNKNOWN, DB 원본, 공지 원본·운영 정보 외부 반출 금지). 이전 계획의 원격 수집·A/M/E·작업 큐 제약은 백업 지침에 남긴다.
   6. 단계(§5)·도구(§13.5): sub01 DEV-00~09 표로 바꿨다. 메뉴는 구현된 단계 화면만 노출한다.
   7. ID 규칙(§6.1): 작업 DEV-xx(세분 DEV-xx-yy), 화면 SCR-xx, 시험 TC-xx. 이전 계획 ID는 "구"를 붙인다(예: 구 WP-02-02). 결정 번호는 D-035부터 이어 쓴다. 검증 목록은 `Doc/CheckList/Project202701_sub01_DEV-xx_개발자검증목록.md`.
@@ -953,7 +953,7 @@
 - 관련: CLAUDE.md §0·§2.1·§6.3·§13.1·§13.3(v1.9), D-043, D-045, D-046, `.claude/settings.json`, `.mcp.json`
 - 결정:
   1. AGENTS.md 삭제 반영: 2026-12-02 저장소에서 삭제되고 `.gitignore` 대상이 된 AGENTS.md는 유지하지 않는다. CLAUDE.md를 단일 지침으로 하고 "두 파일 동일 유지" 규칙과 AGENTS 참조를 정리했다(v1.9). 보관 지침 경로는 실제 위치 `Doc/261202/`로 고쳤다.
-  2. 프로젝트 MCP: 개발자가 가져온 `mcp.json`(이름에 점이 없어 Claude Code가 읽지 않음)은 그대로 두고 같은 내용의 `.mcp.json`을 루트에 만든다. 사용하려면 개발자가 환경변수 `P27_DB_DEV_URL`(개발 DB, 최소 권한 계정)과 `GITHUB_PAT`를 설정하고 Claude Code를 다시 시작해 프로젝트 MCP 서버를 승인한다. 같은 이름의 사용자 범위 서버(db-dev, playwright, chrome-devtools, context7)보다 프로젝트 범위가 우선한다.
+  2. (일부 대체: D-056, db-dev 항목 삭제) 프로젝트 MCP: 개발자가 가져온 `mcp.json`(이름에 점이 없어 Claude Code가 읽지 않음)은 그대로 두고 같은 내용의 `.mcp.json`을 루트에 만든다. 사용하려면 개발자가 환경변수 `P27_DB_DEV_URL`(개발 DB, 최소 권한 계정)과 `GITHUB_PAT`를 설정하고 Claude Code를 다시 시작해 프로젝트 MCP 서버를 승인한다. 같은 이름의 사용자 범위 서버(db-dev, playwright, chrome-devtools, context7)보다 프로젝트 범위가 우선한다.
   3. AI 단위 테스트 실행 권한(D-043 유지): pull로 받은 settings.json은 ask에 Maven 항목이 있어 allow의 테스트 명령이 동작하지 않고(규칙은 deny, ask, allow 순서이며 ask가 allow보다 우선), Wrapper 배포판이 없어 설치된 Maven 3.9.16 형식이 필요하다. 수정안: Maven deny를 `*mvn*` 형식으로 바꾸고 clean 목표와 `PowerShell(*mvn*)`을 추가, ask에서 Maven 항목 제거, allow에 `mvn -o -pl <모듈> -am test`와 `-Dtest=` 형식 추가. 질문을 줄이려고 `WebFetch`(공개 문서)와 `mcp__db-dev`(스키마 읽기, §13.2)를 ask에서 allow로 옮긴다. npm 관련 deny는 D-046과 달리 그대로 둔다(AI 작업에 필요 없음). CLAUDE.md §0의 실행 명령 문구를 허용 형식과 같게 고쳤다.
   4. 작업 방식: AI는 기능별 단위 테스트를 작성하고 실행해 결과를 보고하고, 개발자는 개발자 검증 목록으로 기능을 검증한다(pull 이전 방식). 진행 중 질문은 꼭 필요할 때만 하고 한국어로 한다.
 - 영향 범위: CLAUDE.md(v1.9), 루트 `.mcp.json`(신규), `.claude/settings.json`(개발자 반영, 다른 PC와 공유). 저장소 밖: 개발 PC 환경변수
@@ -996,7 +996,7 @@
   2. 접속 주소는 `localhost:<포트>`다. 포트는 PC마다 다를 수 있다(PostgreSQL 18만 있으면 5432, 다른 버전과 함께 설치하면 예: 5433). 주소·비밀번호는 저장소에 두지 않고 각자의 사용자 환경변수(`MIGRATION_DB_*`, `WEB_DB_*`, `P27_DB_DEV_URL`)로만 준다. 따라서 `application.properties`, `.mcp.json`은 바꾸지 않는다.
   3. 로컬 DB는 `localhost`에서만 접속받도록 한다(`listen_addresses`·`pg_hba.conf` 기본값 유지). 다른 개발자 PC에서 접속하지 않는다.
   4. 두 DB의 데이터는 공유하지 않는다. 같은 migration을 각자 적용하므로 스키마는 같고, 업무 데이터(업로드한 공지 등)는 PC마다 다르다. 개발자 검증 결과를 넘길 때는 어느 PC의 DB인지 함께 적는다.
-  5. db-dev MCP(D-051-2)는 각 PC의 `P27_DB_DEV_URL`이 그 PC의 로컬 DB를 가리킨다. 계정은 `p27_web`(읽기 최소 권한)을 쓴다.
+  5. (대체: D-056, db-dev 삭제) db-dev MCP(D-051-2)는 각 PC의 `P27_DB_DEV_URL`이 그 PC의 로컬 DB를 가리킨다. 계정은 `p27_web`(읽기 최소 권한)을 쓴다.
 - 영향 범위: `Doc/DB/Project202701_sub01_DB_환경_및_계정_명세.md`. 저장소 밖: 개발 PC의 PostgreSQL 18 설치와 환경변수
 - 검증: 각 PC에서 `SELECT version();`이 18이고 `SELECT uuidv7();`이 동작, 명세 4.3 구성 확인, db-migration V001~V005 적용, web 기동·로그인(개발자 수행)
 - 롤백: 공용 개발 DB가 다시 생기면 명세의 서버 항목과 각 PC 환경변수를 그 주소로 바꾼다. 로컬 DB는 명세 8절로 정리
@@ -1026,6 +1026,43 @@
 - 영향 범위: `db-migration/.../db/migration/V001~V005`, `Doc/DB/sql/V001~V005`·`00_bootstrap.sql`·`01_admin_user.sql`(주석), 데이터 사전, DB 환경 명세, `dependency-lock.md`(주석), README 기술 표, `UploadBatchWrite.java` 주석. Java 코드·Mapper SQL 변경 없음(id는 DB 기본값). 저장소 밖: 두 개발자의 로컬 DB 재구성
 - 검증(개발자 수행, NOT_RUN): PostgreSQL 13과 18 각각 빈 DB에서 초기 구성 → db-migration V001~V005 적용·재실행 시 추가 적용 없음, `SELECT app.gen_uuid_v7();` 결과의 버전 자리가 7(`substr(id::text, 15, 1) = '7'`), `p27_web`으로 공지 업로드·추출(INSERT 기본값 실행) 정상, `p27_web`이 아닌 PUBLIC에는 EXECUTE 없음
 - 롤백: 변경 전 파일로 되돌리고 PostgreSQL 18 DB를 다시 구성(D-053 원래 결정)
+- 결정자: 사용자(2026-12-03)
+
+## D-055 DB 접속 설정: 모듈별 외부 설정 파일(config/application.properties)
+
+- 날짜: 2026-12-03
+- 상태: 결정 (2026-12-03 사용자 지시: "config/application.properties 방식으로 변경해줘 먼저 관련 지침을 모두 수정하고 소스 수정해줘")
+- 관련: D-008(일부 대체: 접속 정보 환경변수 전용), D-053(개발자별 로컬 DB), CLAUDE.md §8.2·§9, DB 환경 명세 3·5·7·9·10절, README 환경 설정
+- 충돌 내용: D-008은 접속 정보를 환경변수 전용으로 정했다. 개발자별 로컬 DB(D-053)로 바뀌면서 각 PC에서 실행할 때마다 `MIGRATION_DB_*`, `WEB_DB_*`를 입력하거나 사용자 환경변수로 등록해야 해 번거롭다.
+- 대안:
+  1. 환경변수 유지(현행)
+  2. Spring Boot 기본 외부 설정 위치 `./config/application.properties`(실행 디렉터리 기준, Git 제외). 코드 변경 없음
+  3. `application-local.properties` + 프로필 활성화(`spring.profiles.active=local`). 실행마다 프로필 지정 필요
+- 결정: 2안(사용자 선택). D-008의 2안(Git 제외 로컬 설정 파일)을 개발 PC에 한해 채택한다.
+  1. 위치: 실행 모듈 폴더의 `config/application.properties` — `web/config/application.properties`, `db-migration/config/application.properties`. Spring Boot가 기본 설정 위치(`optional:file:./config/`)로 자동으로 읽으므로 `spring.config.import`를 추가하지 않는다(Spring Boot 공식 문서 Externalized Configuration). Eclipse Run Configuration의 기본 작업 디렉터리가 모듈 폴더라 그대로 읽힌다. `java -jar`는 모듈 폴더로 이동해 실행한다.
+  2. 키: Spring Boot 표준 키 `spring.datasource.url`, `spring.datasource.username`, `spring.datasource.password`. 모듈마다 파일이 따로 있으므로 키가 겹치지 않는다.
+  3. 우선순위: 외부 파일이 jar 안의 `application.properties`보다 앞선다. 파일이 있으면 그 값을 쓰고, 없으면 기존 placeholder(`${WEB_DB_URL}` 등)가 환경변수를 읽는다. 둘 다 없으면 기동 실패(기본값 없음 유지). 파일이 있을 때 환경변수로 덮으려면 `SPRING_DATASOURCE_URL` 등 표준 이름을 쓴다.
+  4. 비밀 보호: 파일 위치를 `.gitignore`에 경로를 고정해 등록한다(`/web/config/`, `/db-migration/config/`, 잘못 둘 때를 대비해 `/config/`·`/collector/config/`도). `config` 패키지·리소스 폴더까지 제외하지 않도록 `config/` 전역 패턴은 쓰지 않는다. 파일은 개발자 PC 전용이며 서버·운영에는 두지 않고 환경변수를 쓴다.
+  5. 바꾸지 않는 것: jar 안 `application.properties`의 placeholder와 기본값 없음, 계정 분리(D-008), 보류 계획 collector 모듈 설정. (db-dev MCP의 `P27_DB_DEV_URL`은 D-056으로 삭제)
+- 영향 범위: `.gitignore`, `web`·`db-migration` `src/main/resources/application.properties`(주석만), CLAUDE.md §8.2, DB 환경 명세, README. Java 코드 변경 없음
+- 검증(개발자 수행, NOT_RUN): 환경변수 없이 `db-migration/config/application.properties`만 둔 상태로 MigrationApplication 실행 → V001~V005 적용, `web/config/application.properties`로 웹 기동·로그인, `git status`에 두 파일이 나타나지 않음
+- 롤백: 두 `config/` 폴더를 지우고 환경변수로 실행(D-008 방식). `.gitignore` 항목과 주석은 그대로 두어도 동작에 영향 없음
+- 결정자: 사용자(2026-12-03)
+
+## D-056 db-dev MCP 삭제
+
+- 날짜: 2026-12-03
+- 상태: 결정 (2026-12-03 사용자 지시: "db-dev MCP 사용 안하고 있었네 관련으로 모두 삭제 해줘")
+- 관련: D-034-4·D-051-2·D-053-5(대체), D-055, CLAUDE.md §0·§8·§13.2·§13.4·§13.5, sub01 §8.3(설계서 표), `Doc/mcp_list.txt`
+- 충돌 내용: 프로젝트 MCP에 db-dev(PostgreSQL 읽기 조회)가 등록되어 있었으나 `P27_DB_DEV_URL`을 설정한 PC가 없어 연결된 적이 없다(2026-12-03 세션에서 연결 실패 확인). 지침은 db-dev를 AI의 DB 접속 예외로 두고 있었다.
+- 결정: db-dev와 관련 설정·지침을 삭제한다.
+  1. 설정: `.mcp.json`, `mcp.json`의 `db-dev` 서버, `.claude/settings.json`·`settings_1.json`의 `mcp__db-dev` 허용, `.claude/settings.local.json`의 `enabledMcpjsonServers` 항목을 지운다.
+  2. 지침: CLAUDE.md §0의 DB 접속 예외를 없애고, AI는 DB에 접속하지 않는다. 스키마는 migration·Mapper 원본과 데이터 사전으로 확인하고, 실제 DB 상태는 개발자에게 비식별 조회 결과를 요청한다. §13 MCP는 5개로 정리한다.
+  3. 문서: DB 환경 명세 3.3절, `Doc/mcp_list.txt` 항목을 지운다.
+  4. sub01 설계서 §8.3 도구 표의 "db-dev MCP" 행을 세 사본(md, docx 표 행, pptx 118쪽 표와 슬라이드 노트) 모두에서 지운다(2026-12-03 사용자 지시 "설계서 세 사본도 같이 수정해줘"). docx·pptx는 줄무늬 배경을 유지하도록 아래 행 내용을 한 칸씩 올리고 마지막 행을 지웠다. 고치지 않은 것: 개발자 검증목록(DEV-00~DEV-02-01)의 db-dev 행은 당시 기록이라 유지한다. 보관 자료(`Doc/261202/`)도 유지한다.
+- 영향 범위: 설정 파일 5개, CLAUDE.md, DB 환경 명세, `Doc/mcp_list.txt`, 이 파일. 제품 코드 변경 없음
+- 검증: Claude Code 재시작 후 MCP 목록에 db-dev가 없음(개발자 확인)
+- 롤백: 삭제 전 설정·지침을 Git 이력에서 복원
 - 결정자: 사용자(2026-12-03)
 
 ---

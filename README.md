@@ -51,17 +51,25 @@ project202701/                  루트 집계/부모 POM (com.security:project20
 
 ## 환경 설정
 
-접속 정보와 비밀은 Git에 커밋하지 않는다. 실행 단위별로 계정을 분리하고 모두 환경변수로만 받는다(결정 기록 D-008).
+접속 정보와 비밀은 Git에 커밋하지 않는다. 실행 단위별로 계정을 분리한다(결정 기록 D-008). 개발 PC는 실행 모듈 폴더의 `config/application.properties`(Git 제외)에, 서버는 환경변수에 둔다(D-055). 파일이 있으면 파일 값을 쓰고 없으면 환경변수를 읽는다.
 
-| 실행 단위 | 환경변수 | DB 계정 | 용도 |
-|---|---|---|---|
-| db-migration | `MIGRATION_DB_URL`, `MIGRATION_DB_USERNAME`, `MIGRATION_DB_PASSWORD` | `p27_migration` | DDL 전용 |
-| web | `WEB_DB_URL`, `WEB_DB_USERNAME`, `WEB_DB_PASSWORD` | `p27_web` | 웹 런타임 최소 권한 |
-| collector | `COLLECTOR_DB_URL`, `COLLECTOR_DB_USERNAME`, `COLLECTOR_DB_PASSWORD` | `p27_collector` | 작업 claim·결과 저장 최소 권한 |
+| 실행 단위 | 개발 PC 설정 파일 (`spring.datasource.*`) | 서버 환경변수 | DB 계정 | 용도 |
+|---|---|---|---|---|
+| db-migration | `db-migration/config/application.properties` | `MIGRATION_DB_URL`, `MIGRATION_DB_USERNAME`, `MIGRATION_DB_PASSWORD` | `p27_migration` | DDL 전용 |
+| web | `web/config/application.properties` | `WEB_DB_URL`, `WEB_DB_USERNAME`, `WEB_DB_PASSWORD` | `p27_web` | 웹 런타임 최소 권한 |
+| collector (보류 계획) | - | `COLLECTOR_DB_URL`, `COLLECTOR_DB_USERNAME`, `COLLECTOR_DB_PASSWORD` | `p27_collector` | 작업 claim·결과 저장 최소 권한 |
+
+```properties
+# web/config/application.properties 예 (db-migration은 계정만 p27_migration)
+spring.datasource.url=jdbc:postgresql://localhost:5432/project202701
+spring.datasource.username=p27_web
+spring.datasource.password=<비밀번호>
+```
 
 - DB `project202701`, 업무 스키마 `app`. 데이터베이스·계정·스키마는 개발자가 `Doc/DB/sql/00_bootstrap.sql`로 1회 구성한다.
-- 구성 절차, 확인 SQL, 실행 단위별 접속 방법과 문제 해결: [`Doc/DB/Project202701_DB_환경_및_계정_명세.md`](Doc/DB/Project202701_DB_환경_및_계정_명세.md)
-- 환경변수가 비어 있으면 해당 실행 단위는 기동에 실패한다(기본값 없음).
+- 구성 절차, 확인 SQL, 실행 단위별 접속 방법과 문제 해결: [`Doc/DB/Project202701_sub01_DB_환경_및_계정_명세.md`](Doc/DB/Project202701_sub01_DB_환경_및_계정_명세.md)
+- 설정 파일과 환경변수가 모두 없으면 해당 실행 단위는 기동에 실패한다(기본값 없음).
+- 설정 파일은 실행 디렉터리가 모듈 폴더일 때 읽힌다. Eclipse Run Configuration은 기본값 그대로 두고, `java -jar`는 모듈 폴더에서 실행한다.
 - web 기본 포트: 8808
 - web 화면 헤더 표시(선택): `WEB_DISPLAY_ENVIRONMENT`(DEV·TEST·PROD, 기본 DEV), `WEB_DATA_MODE`(MOCK·REAL). 데이터 모드는 연결한 DB의 데이터 종류에 맞게 지정하며, 지정하지 않으면 "모드 미설정"으로 표시된다.
 - 세션 유휴 만료, 쿠키 Secure, 로그인 실패 잠금, 로그인 요청 제한은 `app_settings` 값으로 동작하며 값이 없으면 개발 기본값을 쓴다(D-022). 시스템 설정 화면(UI-20)에서 바꾼다.
@@ -84,15 +92,16 @@ java -version
 # 0) DB 초기 구성 1회 (Doc/DB 명세 4절, 관리자 계정)
 psql -h <host> -p 5432 -U postgres -d postgres -f Doc/DB/sql/00_bootstrap.sql
 
-# 1) DB migration (빈 DB에 순차 적용 후 종료, MIGRATION_DB_* 필요)
-java -jar db-migration/target/project202701-db-migration-0.0.1-SNAPSHOT.jar
+# 1) DB migration (빈 DB에 순차 적용 후 종료, db-migration/config/application.properties 또는 MIGRATION_DB_* 필요)
+cd db-migration && java -jar target/project202701-db-migration-0.0.1-SNAPSHOT.jar && cd ..
 
 # 2) 기본 관리자 계정 1회 (Doc/DB 명세 4.4절)
 #    Doc/DB/sql/01_admin_user.sql에 비밀번호를 적고 pgAdmin 등에서 실행(system, admin 두 계정, ADMIN)
 #    비밀번호를 적은 파일은 저장·커밋하지 않는다
 
 # 3) 웹 기동 후 http://localhost:8808/login 에서 로그인
-java -jar web/target/project202701-web-0.0.1-SNAPSHOT.war
+#    web/config/application.properties 또는 WEB_DB_* 필요
+cd web && java -jar target/project202701-web-0.0.1-SNAPSHOT.war
 
 # 4) 수집기 (DEV-03 이전에는 실행 골격만 존재)
 java -jar collector/target/project202701-collector-0.0.1-SNAPSHOT.jar
@@ -117,7 +126,7 @@ java -jar collector/target/project202701-collector-0.0.1-SNAPSHOT.jar
 | 통합 화면설계·AI 개발지시서 v1.1 | `Doc/설계/Project202701_통합화면설계_및_AI개발지시서_v1.1.md` |
 | 화면설계·AI 개발작업지시서 v1.3 (WP 분해) | `Doc/설계/Project202701_화면설계_및_AI개발작업지시서_통합_v1.3.pptx` |
 | 최종 화면설계서 v1.1 | `Doc/설계/Project202701_최종화면설계서_v1.1.pptx` |
-| DB 환경 및 계정 명세 | `Doc/DB/Project202701_DB_환경_및_계정_명세.md` |
+| DB 환경 및 계정 명세 | `Doc/DB/Project202701_sub01_DB_환경_및_계정_명세.md` |
 | Claude 결정 기록 | `Doc/docs/decisions-claude.md` |
 | 의존성 기록 | `Doc/docs/dependency-lock.md` |
 

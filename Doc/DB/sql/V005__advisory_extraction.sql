@@ -1,3 +1,8 @@
+-- [문서용 사본] 원본: db-migration/src/main/resources/db/migration/V005__advisory_extraction.sql
+-- 이 파일을 DB 클라이언트로 직접 실행하지 않는다. 적용은 db-migration(Flyway)으로만 한다(D-005).
+-- 직접 실행하면 Flyway 이력(flyway_schema_history)과 어긋나 이후 migration이 실패한다.
+-- 원본이 바뀌면 이 사본도 같이 갱신한다. 내용 차이가 있으면 원본이 기준이다.
+
 -- =====================================================================
 -- V005 공지 등록과 후보 추출: advisory, advisory_revision, advisory_cve_candidate, advisory_affected_candidate
 -- 대상 DB: project202701 (sub01)

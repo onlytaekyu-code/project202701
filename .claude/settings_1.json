@@ -106,7 +106,6 @@
       "Bash(git branch:*)",
 
       "WebFetch",
-      "mcp__db-dev",
       "mcp__github__create_pull_request",
       "mcp__github__create_issue",
       "mcp__github__add_issue_comment",
