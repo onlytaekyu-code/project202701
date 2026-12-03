@@ -14,7 +14,7 @@ import com.security.web.advisory.ExtractionModels.PhraseResult;
 import com.security.web.advisory.ExtractionModels.VersionCondition;
 
 /**
- * 영향 버전·해결 버전 문구를 조건 후보로 바꾼다(D-045-11). 결과는 후보이며 판정에 바로 쓰지 않는다.
+ * 영향 버전·해결 버전 문구를 조건 후보로 바꾼다(D-047-11). 결과는 후보이며 판정에 바로 쓰지 않는다.
  * <ul>
  * <li>{@code A 미만}, {@code A 이하}, {@code A 이상}, {@code A 이상 B 미만/이하}, {@code A ~ B}(양끝 포함),
  * {@code A 모든 버전}(A 계열 전체)은 그대로 조건으로 만든다.</li>
@@ -85,7 +85,7 @@ final class VersionPhraseParser {
 	}
 
 	/**
-	 * 상한만 있는 조건이 2개 이상이고 상한이 서로 다르면 계열별 조건으로 바꾼다(D-045-11).
+	 * 상한만 있는 조건이 2개 이상이고 상한이 서로 다르면 계열별 조건으로 바꾼다(D-047-11).
 	 * 같은 제품의 여러 행에도 같은 규칙을 쓴다({@link AdvisoryExtractor}).
 	 */
 	static List<VersionCondition> estimateBranches(List<VersionCondition> conditions) {

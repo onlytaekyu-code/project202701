@@ -8,7 +8,7 @@ import com.security.persistence.audit.AuditDetail;
 import com.security.web.advisory.ExtractionModels.ExtractionResult;
 
 /**
- * 추출 감사 detail(D-046-6). AuditDetail이 예약한 키({@code truncated})를 쓰면 예외로 추출 전체가 되돌려지므로
+ * 추출 감사 detail(D-048-6). AuditDetail이 예약한 키({@code truncated})를 쓰면 예외로 추출 전체가 되돌려지므로
  * 실제 추출 결과로 detail을 만들어 본다(2026-12-02 후보 추출 실패 원인).
  */
 class AdvisoryReviewAuditTest {

@@ -13,7 +13,7 @@ import com.security.web.advisory.ExtractionModels.AffectedEntry;
 import com.security.web.advisory.ExtractionModels.EntryForm;
 
 /**
- * 공지 본문에서 영향 제품 줄을 찾는다(D-045-4). 값은 원문 그대로 두고 해석은 {@link VersionPhraseParser}가 한다.
+ * 공지 본문에서 영향 제품 줄을 찾는다(D-047-4). 값은 원문 그대로 두고 해석은 {@link VersionPhraseParser}가 한다.
  * <ul>
  * <li>표: 머리글 줄에 제품·영향 버전 칸이 있고 슬래시({@code " / "}) 또는 탭으로 나뉜 형식. 머리글 아래 줄을 같은 구분자로 읽는다.
  * 칸 수가 머리글보다 많으면 제품 칸 안의 슬래시로 보고 제품 칸에 합친다("CE / EE").</li>
