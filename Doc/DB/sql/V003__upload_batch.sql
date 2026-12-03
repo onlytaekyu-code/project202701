@@ -13,10 +13,11 @@
 --      저장 위치는 업로드 때 값을 함께 기록해 시스템 설정에서 경로를 바꿔도 예전 파일을 찾을 수 있게 한다(D-039-2).
 --   3. 원본 파일명은 표시용이다. 파일 접근에 쓰지 않는다.
 -- 주의: 적용된 이후에는 이 파일을 수정하지 않는다. 변경은 새 migration으로 추가한다.
+-- 예외 수정(2026-12-03, D-054): 기본 키 기본값 uuidv7()(PostgreSQL 18 전용)을 gen_uuid_v7()(V001 정의, PostgreSQL 13 이상)로 바꿨다. 이전 파일로 만든 DB는 다시 구성한다(DB 환경 명세 8절).
 -- =====================================================================
 
 CREATE TABLE upload_batch (
-    id                uuid PRIMARY KEY DEFAULT uuidv7(),
+    id                uuid PRIMARY KEY DEFAULT gen_uuid_v7(),
     kind              text NOT NULL,
     report_month      text NOT NULL,
     original_filename text NOT NULL,

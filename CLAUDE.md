@@ -113,7 +113,7 @@ sub01 §7.1의 `docs/`(본 문서·단계별 CHANGELOG·테스트 결과)는 이
 | MyBatis Starter | `org.mybatis.spring.boot:mybatis-spring-boot-starter:4.0.1` |
 | 웹 | Spring MVC, 내장 Tomcat 11 목표(POM 주석), JSP/Jakarta JSTL |
 | 프런트엔드 | HTML5, CSS3, Vanilla JS (설계 기준) |
-| DB | PostgreSQL 18 목표(서버 버전은 POM 미확정), Flyway Community는 `db-migration` 모듈 전용 (D-005) |
+| DB | PostgreSQL 13 이상 호환(D-054, 13보다 높은 버전 전용 기능 사용 금지. 서버 버전은 POM 미확정), 개발 DB는 개발자별 로컬(D-053), Flyway Community는 `db-migration` 모듈 전용 (D-005) |
 | 빌드 플러그인 | `spring-boot-maven-plugin`(db-migration, web, collector), `maven-enforcer-plugin`(루트, 전 모듈 상속) (부모 관리 버전 확인) |
 | Enforcer | `enforce-build-rules`, `requireJavaVersion`, `requireMavenVersion`, `banDynamicVersions` |
 

@@ -5,7 +5,7 @@ import java.util.UUID;
 import com.security.persistence.type.JsonbValue;
 
 /**
- * upload_batch 등록 값. id는 등록 후 DB가 채운다(uuidv7). 값 검증은 서비스가 하고 DB 제약이 최종 확인한다.
+ * upload_batch 등록 값. id는 등록 후 DB가 채운다(gen_uuid_v7, D-054). 값 검증은 서비스가 하고 DB 제약이 최종 확인한다.
  */
 public class UploadBatchWrite {
 

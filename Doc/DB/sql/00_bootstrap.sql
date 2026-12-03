@@ -4,7 +4,8 @@
 -- 실행 횟수: 빈 PostgreSQL 서버에서 1회. 이미 계정이나 DB가 있으면 첫 오류에서 중단된다.
 --   같은 서버에 이전 계획의 project202701 DB와 p27_* 계정이 남아 있으면 먼저 정리한다(명세 8절).
 -- 실행 방법: psql 전용 스크립트다(\password, \c 사용). pgAdmin Query Tool로는 실행하지 않는다.
---   psql -h <host> -p 5432 -U postgres -d postgres -f Doc/DB/sql/00_bootstrap.sql
+--   psql -h localhost -p <포트> -U postgres -d postgres -f Doc/DB/sql/00_bootstrap.sql
+-- 대상 버전: PostgreSQL 13 이상(D-054).
 -- 비밀번호: 이 파일에 쓰지 않는다. 실행 중 \password 프롬프트에서 직접 입력한다.
 -- 수집기 계정은 만들지 않는다(sub01에 DB 접속 수집기 없음).
 -- 테이블·컬럼·함수 권한은 이 스크립트 범위가 아니다. db-migration의 V002에서 부여한다.
@@ -19,6 +20,11 @@
 -- ---------------------------------------------------------------
 CREATE ROLE p27_migration LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
 CREATE ROLE p27_web       LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+
+-- 비밀번호 저장 방식을 버전과 관계없이 scram-sha-256으로 맞춘다(D-054). 기본값은 PostgreSQL 13이 md5,
+-- 14부터 scram-sha-256이다. psql \password는 이 세션 설정에 맞춰 해시를 만든다.
+-- md5로 저장하면 pg_hba.conf가 scram-sha-256인 서버에서 로그인에 실패한다.
+SET password_encryption = 'scram-sha-256';
 
 \echo '[p27_migration] 비밀번호를 입력하세요'
 \password p27_migration

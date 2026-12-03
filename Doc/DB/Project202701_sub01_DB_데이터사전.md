@@ -15,7 +15,7 @@
 
 | 항목 | 규칙 | 근거 |
 |---|---|---|
-| 기본 키 | `uuid DEFAULT uuidv7()` (PostgreSQL 18 내장). 코드표는 자연 키. 표시용 코드(예: `system_code`)는 별도 UNIQUE 불변 키 | D-011, sub01 §6.1 |
+| 기본 키 | `uuid DEFAULT gen_uuid_v7()` (V001 정의 SQL 함수, UUIDv7 형식, PostgreSQL 13 이상. 18 전용 내장 `uuidv7()`은 쓰지 않는다, D-054). 코드표는 자연 키. 표시용 코드(예: `system_code`)는 별도 UNIQUE 불변 키 | D-011, sub01 §6.1 |
 | 시각 | `timestamptz`. 저장 UTC, 화면 Asia/Seoul. 기준월은 `YYYY-MM` | sub01 §2.1·§6.1 |
 | 코드 값 | `text` + CHECK. Java enum과 같은 값(sub01 코드는 `com.security.common.code.vuln`) | D-011, D-035-6 |
 | 원문·유연 필드 | 원문은 `text`, 유연 필드는 `jsonb`(`pg_column_size` 상한) | sub01 §6.1 |
@@ -60,6 +60,8 @@
 | `advisory_cve_candidate`, `advisory_affected_candidate` (V005) | 전체 | 전체 | - | 전체 |
 | `advisory_receipt` (V004) | 전체 | `batch_id`, `sheet_index`, `sheet_name`, `row_no`, `status`, `exclusion_reason`, `warnings`, `tenant_name`, `registered_raw`, `registered_on`, `source`, `title`, `content`, `required_action`, `remark`, `action_detail`, `action_due_raw`, `action_due_on`, `completed_raw`, `completed_on`, `raw_cells`, `created_by` | - | - |
 
+함수 EXECUTE: `gen_uuid_v7()`(V001, 기본 키 기본값)은 PUBLIC에서 회수하고 `p27_web`에만 준다(V002, D-054). 기본값 함수는 INSERT하는 계정 권한으로 실행된다.
+
 구현 시 주의(기존과 같음):
 - INSERT 목록에 권한 없는 컬럼을 넣으면 값이 NULL이어도 `permission denied`가 난다. 기본값 컬럼은 INSERT 목록에서 뺀다.
 - `INSERT ... RETURNING`은 반환 컬럼의 SELECT 권한이 필요하다.
@@ -89,7 +91,7 @@ NULL 열: `PK` 기본 키, `N` NOT NULL, `Y` NULL 허용. 제약의 정확한 �
 
 | 컬럼 | 타입 | NULL | 기본값 | 참조 | 설명 |
 |---|---|---|---|---|---|
-| `id` | uuid | PK | `uuidv7()` |  |  |
+| `id` | uuid | PK | `gen_uuid_v7()` |  |  |
 | `login_id` | text | N |  |  | 소문자 정규화 |
 | `display_name` | text | N |  |  |  |
 | `password_hash` | text | Y |  |  | BCrypt cost 12(`$2a$12$...`, D-020). 평문·가역 암호화 저장 금지 |
@@ -145,7 +147,7 @@ NULL 열: `PK` 기본 키, `N` NOT NULL, `Y` NULL 허용. 제약의 정확한 �
 
 | 컬럼 | 타입 | NULL | 기본값 | 참조 | 설명 |
 |---|---|---|---|---|---|
-| `id` | uuid | PK | `uuidv7()` |  |  |
+| `id` | uuid | PK | `gen_uuid_v7()` |  |  |
 | `occurred_at` | timestamptz | N | `now()` |  |  |
 | `actor_user_id` | uuid | Y |  | users(id) |  |
 | `actor_label` | text | N |  |  | 사용자 로그인 ID 또는 `SYSTEM` 등 |
@@ -168,7 +170,7 @@ NULL 열: `PK` 기본 키, `N` NOT NULL, `Y` NULL 허용. 제약의 정확한 �
 
 | 컬럼 | 타입 | NULL | 기본값 | 참조 | 설명 |
 |---|---|---|---|---|---|
-| `id` | uuid | PK | `uuidv7()` |  |  |
+| `id` | uuid | PK | `gen_uuid_v7()` |  |  |
 | `kind` | text | N |  |  | `ADVISORY`(공지). 이후 대상 XLSX 등 추가 |
 | `report_month` | text | N |  |  | 기준월 `YYYY-MM`(사용자 확인 값) |
 | `original_filename` | text | N |  |  | 표시용 원본 파일명(경로 제외, 255자 이하). 파일 접근에 쓰지 않음 |
@@ -210,7 +212,7 @@ NULL 열: `PK` 기본 키, `N` NOT NULL, `Y` NULL 허용. 제약의 정확한 �
 
 | 컬럼 | 타입 | NULL | 기본값 | 참조 | 설명 |
 |---|---|---|---|---|---|
-| `id` | uuid | PK | `uuidv7()` |  |  |
+| `id` | uuid | PK | `gen_uuid_v7()` |  |  |
 | `kind` | text | N |  |  | `ADVISORY` |
 | `header_fingerprint` | text | N |  |  | 헤더 행 정규화 값(1열부터 마지막 헤더 열까지, 빈 열 포함)의 SHA-256 |
 | `version` | integer | N |  |  | 1부터 |
@@ -228,7 +230,7 @@ NULL 열: `PK` 기본 키, `N` NOT NULL, `Y` NULL 허용. 제약의 정확한 �
 
 | 컬럼 | 타입 | NULL | 기본값 | 참조 | 설명 |
 |---|---|---|---|---|---|
-| `id` | uuid | PK | `uuidv7()` |  |  |
+| `id` | uuid | PK | `gen_uuid_v7()` |  |  |
 | `batch_id` | uuid | N |  | upload_batch(id) |  |
 | `sheet_index`, `sheet_name` | integer, text | N |  |  | 시트 순서(0부터)·이름 |
 | `row_no` | integer | N |  |  | 엑셀 행 번호(1부터, 물리 좌표) |
@@ -255,7 +257,7 @@ NULL 열: `PK` 기본 키, `N` NOT NULL, `Y` NULL 허용. 제약의 정확한 �
 
 | 컬럼 | 타입 | NULL | 기본값 | 참조 | 설명 |
 |---|---|---|---|---|---|
-| `id` | uuid | PK | `uuidv7()` |  |  |
+| `id` | uuid | PK | `gen_uuid_v7()` |  |  |
 | `origin_receipt_id` | uuid | N |  | advisory_receipt(id) | 공지를 처음 등록한 수신 행 |
 | `created_at`, `created_by` | | N | | users(id) | |
 
@@ -267,7 +269,7 @@ NULL 열: `PK` 기본 키, `N` NOT NULL, `Y` NULL 허용. 제약의 정확한 �
 
 | 컬럼 | 타입 | NULL | 기본값 | 참조 | 설명 |
 |---|---|---|---|---|---|
-| `id` | uuid | PK | `uuidv7()` |  |  |
+| `id` | uuid | PK | `gen_uuid_v7()` |  |  |
 | `advisory_id` | uuid | N |  | advisory(id) |  |
 | `rev_no` | integer | N |  |  | 판 번호(1부터) |
 | `receipt_id` | uuid | N |  | advisory_receipt(id) | 이 판의 원문. 한 수신 행은 한 판에만 쓴다 |
@@ -305,7 +307,7 @@ NULL 열: `PK` 기본 키, `N` NOT NULL, `Y` NULL 허용. 제약의 정확한 �
 
 | 컬럼 | 타입 | NULL | 기본값 | 참조 | 설명 |
 |---|---|---|---|---|---|
-| `id` | uuid | PK | `uuidv7()` |  |  |
+| `id` | uuid | PK | `gen_uuid_v7()` |  |  |
 | `revision_id` | uuid | N |  | advisory_revision(id) |  |
 | `seq` | integer | N |  |  | 원문 순서(1부터) |
 | `cve_id` | text | Y |  |  | 같은 줄의 CVE |
@@ -332,3 +334,4 @@ NULL 열: `PK` 기본 키, `N` NOT NULL, `Y` NULL 허용. 제약의 정확한 �
 | 2026-12-02 | V004 `import_mapping`·`advisory_receipt` 추가, `upload_batch` 매핑·확정 컬럼, 권한 표 갱신(sub01 DEV-01-02) |
 | 2026-12-02 | V003·V004 개발자 검증 통과(DEV-01-01·DEV-01-02) |
 | 2026-12-02 | V005 `advisory`·`advisory_revision`·`advisory_cve_candidate`·`advisory_affected_candidate` 추가, 권한 표 갱신(sub01 DEV-02-01) |
+| 2026-12-03 | 기본 키 기본값을 `uuidv7()`(PostgreSQL 18 전용)에서 `gen_uuid_v7()`(V001 정의, PostgreSQL 13 이상)로 변경, 함수 EXECUTE 권한 추가(D-054). 기존 DB는 다시 구성 |

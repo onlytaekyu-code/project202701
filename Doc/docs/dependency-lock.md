@@ -180,7 +180,7 @@
 | `dependency:tree` (전 모듈, validation 추가 후) | 성공 (2026-12-01 개발자 제공 출력). 기록과 일치, validation 계열은 web에만 있음 (4.6절) |
 | `dependency:tree` (전 모듈, Spring Security 추가 후) | 성공 (2026-12-01 개발자 제공 출력). Spring Security 7.0.9 계열은 web에만 있음 (4.7절) |
 | `dependency:tree` (전 모듈, Apache POI 추가 후) | 성공 (2026-12-02 개발자 제공 출력). POI 6.0.0 계열은 web에만 있음, commons-codec·log4j-api는 Boot BOM 버전으로 해석 (4.8절) |
-| DB 서버 버전 | 확인 (2026-11-27 개발자 보고). PostgreSQL 18, 설계 기준과 일치 |
+| DB 서버 버전 | 확인 (2026-11-27 개발자 보고). PostgreSQL 18, 설계 기준과 일치. 2026-12-03부터 지원 기준은 PostgreSQL 13 이상(D-054), 개발 DB는 개발자별 로컬(D-053) |
 | SBOM 생성 | DEV-00 범위 제외 |
 | 알려진 취약점 점검 | DEV-00 범위 제외 |
 | 빈 DB에서 db-migration 실행 (`p27_migration`, `app.flyway_schema_history`) | 성공 (2026-11-27 개발자 보고). migration 파일 없는 상태의 연결·이력 테이블 확인. DB 서버 PostgreSQL 18. T-32의 순차 적용·재실행·백업/복구는 DEV-01 이후 |

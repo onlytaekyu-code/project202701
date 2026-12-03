@@ -173,7 +173,7 @@
 - 관련: DEV-01 WP-01-01/02, 기획안 v0.4 §7·§12.2·§13, 설계서 v1.4 §5·§6, T-01, T-19, T-28, T-32, T-34
 - 충돌 내용: 기획안 v0.4 §7은 논리 테이블과 원칙(UUID, `timestamptz`, 체크 제약/참조 코드, 원본 불변, 역할별 권한)만 정하고 물리 구현 방식은 정하지 않는다. DB 명세(D-008) 9절의 migration 예시 `V1__...`와 기획안 §7의 `V001~` 표기가 다르다. 기획안 §12.2의 `docs/data-dictionary.md`는 저장소에 `docs/` 폴더가 없어 위치가 정해지지 않았다.
 - 결정:
-  1. 기본 키 UUID는 DB 기본값 `uuidv7()`(PostgreSQL 18 내장)로 생성한다.
+  1. 기본 키 UUID는 DB 기본값 `uuidv7()`(PostgreSQL 18 내장)로 생성한다. (대체: D-054, `gen_uuid_v7()`·PostgreSQL 13 이상)
   2. 업무 상태·코드 값은 `text` 컬럼 + CHECK 제약으로 저장한다(기획안 §7). PostgreSQL enum 타입은 사용하지 않는다. 허용 값은 D-012에서 정한다.
   3. migration 파일 이름은 `V001__설명.sql` 형식(기획안 §7)으로 하고 테이블 그룹별로 나눈다. 적용된 파일은 수정하지 않는다.
   4. 원본·완료 작업·감사 로그 보호와 수집기의 보정 변경 금지는 역할별 테이블·컬럼 단위 GRANT와 보호 트리거로 구현한다.
@@ -980,6 +980,53 @@
 - 검증: `Doc/CheckList/Project202701_sub01_DEV-02_개발자검증목록.md`(구현 후 작성)
 - 롤백: 착수 전 결정이므로 결정 기록 갱신
 - 결정자: 박소명
+
+## D-053 개발 DB를 개발자별 로컬 PostgreSQL 18로 구성
+
+- 날짜: 2026-12-03
+- 상태: 결정 (2026-12-03 사용자 지시: "개발 DB 192.168.56.1:5432는 현재 없어 로컬 DB로 연결해야 해. 두 명이 각자의 로컬 DB 사용", 로컬 버전은 "PG 18 추가 설치" 선택). 일부 변경: PostgreSQL 18 설치 조건(대안 1, 결정 1·검증)은 D-054로 "13 이상"으로 바뀜
+- 관련: D-008(DB 서버 부분 대체), D-038, D-051-2, CLAUDE.md §8.2·§13.2, DB 환경 명세 1·3·4·5·7·9절
+- 충돌 내용: D-008과 DB 환경 명세가 공용 개발 DB 서버 `192.168.56.1:5432`를 기준으로 한다. 이 서버는 지금 없다. 한 개발 PC(2026-12-03 점검)에는 PostgreSQL 13만 실행 중인데, migration V001·V003~V005는 PostgreSQL 18 내장 `uuidv7()`을 쓰므로 13에서는 실패한다.
+- 대안:
+  1. 각 PC에 PostgreSQL 18을 설치한다(기존 13이 있으면 그대로 두고 다른 포트에 설치)
+  2. 기존 13을 18로 교체한다
+  3. migration을 PG 13 호환으로 바꾼다(DB 계약 변경, 이미 적용된 migration 수정 금지 위반 소지)
+- 결정: 1안.
+  1. 개발자마다 자기 PC의 PostgreSQL 18에 같은 구성(DB `project202701`, 스키마 `app`, 계정 `p27_migration`·`p27_web`)을 `00_bootstrap.sql`로 따로 만든다. DB·계정 이름, migration, 권한은 D-008·D-038 그대로이며 바뀌는 것은 서버 위치뿐이다.
+  2. 접속 주소는 `localhost:<포트>`다. 포트는 PC마다 다를 수 있다(PostgreSQL 18만 있으면 5432, 다른 버전과 함께 설치하면 예: 5433). 주소·비밀번호는 저장소에 두지 않고 각자의 사용자 환경변수(`MIGRATION_DB_*`, `WEB_DB_*`, `P27_DB_DEV_URL`)로만 준다. 따라서 `application.properties`, `.mcp.json`은 바꾸지 않는다.
+  3. 로컬 DB는 `localhost`에서만 접속받도록 한다(`listen_addresses`·`pg_hba.conf` 기본값 유지). 다른 개발자 PC에서 접속하지 않는다.
+  4. 두 DB의 데이터는 공유하지 않는다. 같은 migration을 각자 적용하므로 스키마는 같고, 업무 데이터(업로드한 공지 등)는 PC마다 다르다. 개발자 검증 결과를 넘길 때는 어느 PC의 DB인지 함께 적는다.
+  5. db-dev MCP(D-051-2)는 각 PC의 `P27_DB_DEV_URL`이 그 PC의 로컬 DB를 가리킨다. 계정은 `p27_web`(읽기 최소 권한)을 쓴다.
+- 영향 범위: `Doc/DB/Project202701_sub01_DB_환경_및_계정_명세.md`. 저장소 밖: 개발 PC의 PostgreSQL 18 설치와 환경변수
+- 검증: 각 PC에서 `SELECT version();`이 18이고 `SELECT uuidv7();`이 동작, 명세 4.3 구성 확인, db-migration V001~V005 적용, web 기동·로그인(개발자 수행)
+- 롤백: 공용 개발 DB가 다시 생기면 명세의 서버 항목과 각 PC 환경변수를 그 주소로 바꾼다. 로컬 DB는 명세 8절로 정리
+- 결정자: 사용자(2026-12-03)
+
+## D-054 PostgreSQL 13 이상 호환 (uuidv7() 제거, 적용된 migration 예외 수정)
+
+- 날짜: 2026-12-03
+- 상태: 결정 (2026-12-03 사용자 지시: "18버전에서만 사용 가능한 기술은 사용하면 호환성에 문제가 생기잖아 낮은 버전에서도 호환되도록 변경해줘", 방식은 "migration 직접 수정" 선택)
+- 관련: D-011-1(대체: 기본 키 `uuidv7()`), D-053(PG 18 설치 조건 대체), D-005, D-038, CLAUDE.md §3.1·§8.2, 데이터 사전 1·4절, DB 환경 명세 1·1.2·9절
+- 충돌 내용:
+  1. migration V001·V003~V005의 기본 키 기본값 `uuidv7()`은 PostgreSQL 18 내장 함수라 그보다 낮은 버전에서는 migration이 실패한다. 점검 결과 18 전용 기능은 이것 하나뿐이다(나머지 migration·초기 구성 SQL·Mapper SQL은 13 이상에서 동작).
+  2. CLAUDE.md §8.2는 이미 적용된 migration의 수정을 금지한다. V001~V005는 다른 개발자 로컬 DB에 적용되어 있다(DEV-02-01 검증 A2, 2026-12-03).
+- 대안:
+  1. migration은 그대로 두고 PG 17 이하에서만 초기 구성 스크립트가 같은 이름의 `app.uuidv7()` 호환 함수를 만든다(checksum 불변, 기존 DB 유지)
+  2. migration을 직접 고친다(모든 개발 DB 재구성)
+- 결정: 2안(사용자 선택). §8.2의 예외로 승인한다. 공용 개발 DB가 없어지고 각자 로컬 DB를 새로 만드는 시점이라 재구성 비용이 작다.
+  1. 지원 하한: PostgreSQL 13(`gen_random_uuid()` 내장). Flyway 11.14.1 Community는 PostgreSQL 10 이상을 지원한다(`flyway-database-postgresql-11.14.1` `PostgreSQLDatabase.ensureSupported`: 9.0 미만 거부, 10 미만 유료판 권고, 18 초과 경고). 이후 migration·Mapper SQL에도 13보다 높은 버전 전용 기능을 쓰지 않는다.
+  2. V001에 `gen_uuid_v7()`(SQL 함수, `SET search_path = app, pg_temp`)를 추가한다. `gen_random_uuid()`의 앞 6바이트를 Unix epoch 밀리초로 바꾸고 version 비트를 7로 맞춘 RFC 9562 UUIDv7이다. 18 내장 `uuidv7()`과 이름을 달리해 모든 버전에서 같은 함수를 쓴다. 같은 밀리초 안의 순서는 보장하지 않는다(내장 함수와 차이). 현재 id는 정렬의 마지막 보조 키로만 쓰므로 영향이 없다.
+  3. V001·V003·V004·V005의 `DEFAULT uuidv7()` 8곳을 `DEFAULT gen_uuid_v7()`로 바꾼다.
+  4. 함수 권한(데이터 사전 1절 "일반 함수는 PUBLIC EXECUTE 회수"): V001에서 PUBLIC EXECUTE를 회수하고 V002에서 `p27_web`에 EXECUTE를 준다. 기본값 함수는 INSERT하는 계정의 권한으로 실행된다.
+  5. 각 파일 머리말에 예외 수정 사실을 적고, 문서용 사본(`Doc/DB/sql/V001~V005`)도 같이 고친다.
+  6. 기존 DB는 다시 구성한다(DB 환경 명세 1.2절: 8절 정리 → 4~6절). `flyway repair`로 checksum만 맞추지 않는다.
+  7. 전수 점검(2026-12-03 사용자 지시 "프로젝트 관련 쿼리, 문서 모두 점검"): migration V001~V005, Mapper XML 8개, `00_bootstrap.sql`, `01_admin_user.sql`, Java(문자열 SQL 없음), 현행 문서를 확인했다. 13보다 높은 버전 전용 문법·함수는 `uuidv7()` 외에 없다. 사용 기능의 최소 버전: `EXECUTE FUNCTION` 트리거 11, `hashtextextended` 11, `gen_random_uuid()` 13, pgcrypto 신뢰된 확장 13. 그 밖(`jsonb_*`, `DISTINCT ON`, `make_interval`, `pg_advisory_xact_lock`, `ILIKE ... ESCAPE`, 부분 UNIQUE 인덱스 등)은 13 이전부터 있다.
+  8. 버전별 동작 차이 1건 수정: `password_encryption` 기본값이 13은 md5, 14부터 scram-sha-256이다. `00_bootstrap.sql`이 `\password` 전에 `SET password_encryption = 'scram-sha-256'`을 지정해 버전과 관계없이 같게 저장한다. 그 밖의 차이(15부터 public 스키마 CREATE 기본 회수)는 초기 구성이 이미 PUBLIC 권한을 회수하므로 결과가 같다.
+  9. 고치지 않은 문서: 보류 계획 문서(`Doc/기획/` 기획안 v0.3·v0.4, `Doc/설계/` v1.1·v1.4)와 보관 자료(`Doc/261202/`, `db/migration-legacy`)는 보류·보관본이라 PostgreSQL 18 표기를 그대로 둔다(재개 시 다시 정함). README·dependency-lock의 2026-11-27 검증 기록은 당시 사실이라 유지하고 주석만 붙였다. sub01 설계서는 DB 버전을 정하지 않는다.
+- 영향 범위: `db-migration/.../db/migration/V001~V005`, `Doc/DB/sql/V001~V005`·`00_bootstrap.sql`·`01_admin_user.sql`(주석), 데이터 사전, DB 환경 명세, `dependency-lock.md`(주석), README 기술 표, `UploadBatchWrite.java` 주석. Java 코드·Mapper SQL 변경 없음(id는 DB 기본값). 저장소 밖: 두 개발자의 로컬 DB 재구성
+- 검증(개발자 수행, NOT_RUN): PostgreSQL 13과 18 각각 빈 DB에서 초기 구성 → db-migration V001~V005 적용·재실행 시 추가 적용 없음, `SELECT app.gen_uuid_v7();` 결과의 버전 자리가 7(`substr(id::text, 15, 1) = '7'`), `p27_web`으로 공지 업로드·추출(INSERT 기본값 실행) 정상, `p27_web`이 아닌 PUBLIC에는 EXECUTE 없음
+- 롤백: 변경 전 파일로 되돌리고 PostgreSQL 18 DB를 다시 구성(D-053 원래 결정)
+- 결정자: 사용자(2026-12-03)
 
 ---
 
