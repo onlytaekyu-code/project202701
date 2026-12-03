@@ -17,10 +17,14 @@
 --   4. 보호 트리거(append-only)는 권한과 별개로 모든 계정에 적용된다.
 -- 전제: 초기 구성(Doc/DB/sql/00_bootstrap.sql)으로 p27_web 계정, project202701 CONNECT, app USAGE가 있어야 한다.
 -- 주의: 적용된 이후에는 이 파일을 수정하지 않는다. 권한 변경은 새 migration으로 추가한다.
+-- 예외 수정(2026-12-03, D-054): 기본 키 함수 gen_uuid_v7()의 EXECUTE 권한을 추가했다. 이전 파일로 만든 DB는 다시 구성한다(DB 환경 명세 8절).
 -- =====================================================================
 
 -- 기준 상태: 기존 테이블 권한을 모두 회수하고 아래에서 다시 부여한다.
 REVOKE ALL ON ALL TABLES IN SCHEMA app FROM PUBLIC, p27_web;
+
+-- 기본 키 기본값 함수(V001, D-054). 웹 계정이 INSERT할 때 기본값으로 실행된다.
+GRANT EXECUTE ON FUNCTION gen_uuid_v7() TO p27_web;
 
 -- 사용자·역할
 GRANT SELECT ON roles TO p27_web;

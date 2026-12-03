@@ -9,13 +9,14 @@
 --   3. advisory_cve_candidate, advisory_affected_candidate: 자동 추출 후보. 담당자 편집값·승인 규칙과 섞지 않는다(CLAUDE.md §8.2).
 --      다시 추출하면 초안(DRAFT) 판의 후보만 바꾼다. 승인본은 바꾸지 않는다(sub01 SCR-04).
 -- 주의: 적용된 이후에는 이 파일을 수정하지 않는다. 변경은 새 migration으로 추가한다.
+-- 예외 수정(2026-12-03, D-054): 기본 키 기본값 uuidv7()(PostgreSQL 18 전용)을 gen_uuid_v7()(V001 정의, PostgreSQL 13 이상)로 바꿨다. 이전 파일로 만든 DB는 다시 구성한다(DB 환경 명세 8절).
 -- =====================================================================
 
 -- ---------------------------------------------------------------------
 -- 1. 공지
 -- ---------------------------------------------------------------------
 CREATE TABLE advisory (
-    id                uuid PRIMARY KEY DEFAULT uuidv7(),
+    id                uuid PRIMARY KEY DEFAULT gen_uuid_v7(),
     origin_receipt_id uuid NOT NULL REFERENCES advisory_receipt (id),
     created_at        timestamptz NOT NULL DEFAULT now(),
     created_by        uuid NOT NULL REFERENCES users (id),
@@ -29,7 +30,7 @@ COMMENT ON COLUMN advisory.origin_receipt_id IS '공지를 처음 등록한 수�
 -- 2. 공지 판
 -- ---------------------------------------------------------------------
 CREATE TABLE advisory_revision (
-    id                 uuid PRIMARY KEY DEFAULT uuidv7(),
+    id                 uuid PRIMARY KEY DEFAULT gen_uuid_v7(),
     advisory_id        uuid NOT NULL REFERENCES advisory (id),
     rev_no             integer NOT NULL,
     receipt_id         uuid NOT NULL REFERENCES advisory_receipt (id),
@@ -88,7 +89,7 @@ COMMENT ON COLUMN advisory_cve_candidate.seq IS '본문에 처음 나온 순서(
 CREATE INDEX ix_advisory_cve_candidate_cve ON advisory_cve_candidate (cve_id);
 
 CREATE TABLE advisory_affected_candidate (
-    id            uuid PRIMARY KEY DEFAULT uuidv7(),
+    id            uuid PRIMARY KEY DEFAULT gen_uuid_v7(),
     revision_id   uuid NOT NULL REFERENCES advisory_revision (id),
     seq           integer NOT NULL,
     cve_id        text,

@@ -8,13 +8,14 @@
 --      표준 필드(sub01 §4.1)는 원문 그대로, 날짜는 원문과 해석 결과를 함께 둔다. 행 전체 셀은 raw_cells(JSON)에 보존한다.
 --   3. upload_batch: 업로드 1건 = 공지 시트 1개(사용자 확인 2026-12-02). 선택한 시트·헤더 행·매핑·미리보기 요약과 확정 정보를 둔다.
 -- 주의: 적용된 이후에는 이 파일을 수정하지 않는다. 변경은 새 migration으로 추가한다.
+-- 예외 수정(2026-12-03, D-054): 기본 키 기본값 uuidv7()(PostgreSQL 18 전용)을 gen_uuid_v7()(V001 정의, PostgreSQL 13 이상)로 바꿨다. 이전 파일로 만든 DB는 다시 구성한다(DB 환경 명세 8절).
 -- =====================================================================
 
 -- ---------------------------------------------------------------------
 -- 1. 저장한 양식(헤더 매핑)
 -- ---------------------------------------------------------------------
 CREATE TABLE import_mapping (
-    id                 uuid PRIMARY KEY DEFAULT uuidv7(),
+    id                 uuid PRIMARY KEY DEFAULT gen_uuid_v7(),
     kind               text NOT NULL,
     header_fingerprint text NOT NULL,
     version            integer NOT NULL,
@@ -82,7 +83,7 @@ COMMENT ON COLUMN upload_batch.import_mapping_id IS '확정 때 저장·사용�
 -- 3. 원본 수신 행 (append-only)
 -- ---------------------------------------------------------------------
 CREATE TABLE advisory_receipt (
-    id               uuid PRIMARY KEY DEFAULT uuidv7(),
+    id               uuid PRIMARY KEY DEFAULT gen_uuid_v7(),
     batch_id         uuid NOT NULL REFERENCES upload_batch (id),
     sheet_index      integer NOT NULL,
     sheet_name       text NOT NULL,

@@ -44,7 +44,7 @@ project202701/                  루트 집계/부모 POM (com.security:project20
 |---|---|
 | JDK | Java 25 (Enforcer `[25,26)`) |
 | Maven | Maven Wrapper, Maven 3.9.16 (Enforcer `[3.9,)`) |
-| DB | PostgreSQL 18 목표 |
+| DB | PostgreSQL 13 이상 호환(D-054). 18 전용 기능은 쓰지 않는다 |
 | IDE | Eclipse IDE for Enterprise Java (m2e 내장 Maven 3.9.16) |
 
 의존성 버전과 라이선스는 [`Doc/docs/dependency-lock.md`](Doc/docs/dependency-lock.md)에 기록한다.

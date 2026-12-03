@@ -11,7 +11,7 @@
 
 | 항목 | 값 | 근거 |
 |---|---|---|
-| DB 서버 | `192.168.56.1:5432` (PostgreSQL 18) | 개발자 제공 |
+| DB 서버 | 개발자별 로컬 PostgreSQL(13 이상), `localhost:<포트>` (공용 개발 DB 없음) | D-053, D-054 |
 | 데이터베이스 | `project202701` | D-008, D-038 |
 | 인코딩 | UTF-8 (`TEMPLATE template0`) | - |
 | 업무 스키마 | `app` (소유자 `p27_migration`) | D-008 |
@@ -21,7 +21,25 @@
 | migration | `db-migration/src/main/resources/db/migration`, V001부터 | D-038 |
 | 테이블 이름 | sub01 §6.1 그대로 | D-035, D-038 |
 
-`uuidv7()`을 쓰므로 PostgreSQL 18이어야 한다. 적용 전 `SELECT uuidv7();`로 확인할 수 있다.
+PostgreSQL 13 이상에서 동작한다(D-054). 특정 상위 버전에만 있는 기능(예: 18의 `uuidv7()`)은 쓰지 않는다. 기본 키는 V001에서 정의한 `gen_uuid_v7()`(UUIDv7 형식)이 만든다. 하한 13은 `gen_random_uuid()` 내장 버전이며, Flyway 11.14 Community는 PostgreSQL 10 이상을 지원한다.
+
+### 1.1 개발자별 로컬 DB (D-053)
+
+- 공용 개발 DB는 없다. 개발자마다 자기 PC의 PostgreSQL(13 이상)에 이 문서의 구성을 따로 만든다. 데이터는 PC마다 다르고 스키마는 같은 migration으로 맞춘다.
+- 이미 설치된 PostgreSQL(13 이상)을 그대로 쓸 수 있다. 이 문서의 `<포트>`는 그 서버의 포트다(기본 5432).
+- 다른 PC에서 접속하지 않도록 `listen_addresses`는 기본값(`localhost`)으로 둔다.
+- psql은 접속할 서버와 같은 버전을 쓴다(예: `C:\Program Files\PostgreSQL\13\bin\psql.exe`). PATH에 없으면 전체 경로로 실행한다.
+- 버전 확인: `SELECT version();`이 13 이상이고 `SELECT gen_random_uuid();`이 값을 돌려준다.
+
+### 1.2 이전 migration으로 만든 DB의 재구성 (D-054)
+
+2026-12-03에 V001~V005를 고쳤다(`uuidv7()` → `gen_uuid_v7()`, V002에 함수 권한 추가). 그 전 파일로 만든 DB에 db-migration을 실행하면 Flyway 검증(`validate-on-migrate`)이 V001 checksum 불일치로 중단한다. 이 경우:
+
+1. 남길 데이터가 있으면 먼저 백업한다(개발 데이터는 공지 XLSX를 다시 올리면 복원된다).
+2. 8절 정리 절차로 DB와 계정을 지운다.
+3. 4절 초기 구성 → 5절 migration → 6절 관리자 계정 순으로 다시 만든다.
+
+`flyway repair`로 checksum만 맞추지 않는다. 이미 만든 테이블의 기본값이 `uuidv7()`으로 남아 PostgreSQL 13 등에서 다른 구조가 된다.
 
 ## 2. 계정 명세
 
@@ -44,14 +62,22 @@
 | db-migration | `MIGRATION_DB_URL` | `MIGRATION_DB_USERNAME` | `MIGRATION_DB_PASSWORD` |
 | web | `WEB_DB_URL` | `WEB_DB_USERNAME` | `WEB_DB_PASSWORD` |
 
-URL은 `jdbc:postgresql://192.168.56.1:5432/project202701`이다.
+URL은 `jdbc:postgresql://localhost:<포트>/project202701`이다(1.1절).
+
+| 용도 | 환경변수 | 값 |
+|---|---|---|
+| db-dev MCP (스키마 읽기, D-051·D-053) | `P27_DB_DEV_URL` | `postgresql://p27_web:<비밀번호>@localhost:<포트>/project202701` |
+
+- 매번 입력하지 않으려면 사용자 환경변수로 등록한다. 예: `[Environment]::SetEnvironmentVariable('WEB_DB_URL','jdbc:postgresql://localhost:<포트>/project202701','User')`. 비밀번호 변수도 사용자 범위에만 두고 시스템 범위·스크립트·Run Configuration 공유 파일에 넣지 않는다.
+- db-dev에는 `p27_web`만 쓴다. `p27_migration`(DDL 권한)이나 `postgres`를 넣지 않는다.
+- 환경변수를 바꾼 뒤에는 Claude Code·Eclipse·PowerShell 창을 다시 시작해야 반영된다.
 
 ## 4. 초기 구성 절차 (개발자 수행, 1회)
 
 ### 4.1 사전 확인
 
 1. PostgreSQL 서버에 관리자 계정(예: `postgres`)으로 접속할 수 있어야 한다.
-2. 이 PC에 `psql`이 있어야 한다(예: `C:\Program Files\PostgreSQL\18\bin`). 스크립트는 `\password`, `\c`를 쓰므로 pgAdmin Query Tool에서는 실행할 수 없다.
+2. 이 PC에 `psql`이 있어야 한다(예: `C:\Program Files\PostgreSQL\<버전>\bin`). 스크립트는 `\password`, `\c`를 쓰므로 pgAdmin Query Tool에서는 실행할 수 없다.
 3. 같은 서버에 `project202701` DB나 `p27_migration`, `p27_web` 계정이 이미 있으면 스크립트가 첫 오류에서 중단된다. 이전 계획 DB가 남아 있으면 필요한 백업 후 8절로 정리한다.
 
 ### 4.2 스크립트 실행
@@ -59,17 +85,18 @@ URL은 `jdbc:postgresql://192.168.56.1:5432/project202701`이다.
 저장소 루트에서 PowerShell로 실행한다.
 
 ```powershell
-psql -h 192.168.56.1 -p 5432 -U postgres -d postgres -f Doc/DB/sql/00_bootstrap.sql
+psql -h localhost -p <포트> -U postgres -d postgres -f Doc/DB/sql/00_bootstrap.sql
 ```
 
 - 처음에 `postgres` 비밀번호를 묻고, 이어서 두 계정의 비밀번호를 각각 두 번씩 묻는다.
+- 계정 비밀번호는 서버 버전과 관계없이 scram-sha-256으로 저장된다(스크립트가 `password_encryption`을 지정, D-054).
 - 비밀번호는 화면과 명령 이력에 남지 않는다. 입력한 비밀번호는 개인 보안 저장소에 따로 보관한다.
 - 오류가 나면 그 자리에서 중단된다(`ON_ERROR_STOP`). 이미 일부가 만들어졌으면 8절의 정리 절차 후 다시 실행한다.
 
 ### 4.3 구성 확인 (조회만 수행)
 
 ```powershell
-psql -h 192.168.56.1 -p 5432 -U postgres -d project202701
+psql -h localhost -p <포트> -U postgres -d project202701
 ```
 
 ```sql
@@ -99,7 +126,7 @@ WHERE s.setdatabase = (SELECT oid FROM pg_database WHERE datname = 'project20270
 ## 5. migration 실행 (db-migration)
 
 ```powershell
-$env:MIGRATION_DB_URL = 'jdbc:postgresql://192.168.56.1:5432/project202701'
+$env:MIGRATION_DB_URL = 'jdbc:postgresql://localhost:<포트>/project202701'
 $env:MIGRATION_DB_USERNAME = 'p27_migration'
 $env:MIGRATION_DB_PASSWORD = Read-Host 'p27_migration 비밀번호'
 java -jar db-migration\target\project202701-db-migration-0.0.1-SNAPSHOT.jar
@@ -133,7 +160,7 @@ java -jar db-migration\target\project202701-db-migration-0.0.1-SNAPSHOT.jar
 ## 7. 웹 실행
 
 ```powershell
-$env:WEB_DB_URL = 'jdbc:postgresql://192.168.56.1:5432/project202701'
+$env:WEB_DB_URL = 'jdbc:postgresql://localhost:<포트>/project202701'
 $env:WEB_DB_USERNAME = 'p27_web'
 $env:WEB_DB_PASSWORD = Read-Host 'p27_web 비밀번호'
 java -jar web\target\project202701-web-0.0.1-SNAPSHOT.war
@@ -164,13 +191,14 @@ DROP ROLE IF EXISTS p27_collector;
 | 증상 | 확인할 것 |
 |---|---|
 | `role "p27_..." already exists`, `database "project202701" already exists` (00_bootstrap) | 이전 구성이나 이전 실행이 남아 있다. 필요한 백업 후 8절 정리, 다시 실행 |
-| `Validate failed: Migration checksum mismatch for migration version 1` (db-migration) | 이전 계획 DB에 실행했다. 4.1-3, 8절 수행 후 새로 구성 |
+| `Validate failed: Migration checksum mismatch for migration version 1` (db-migration) | 이전 계획 DB 또는 2026-12-03 이전 migration으로 만든 DB에 실행했다. 1.2절(8절 정리 후 새로 구성) |
 | `schema "app" does not exist` (db-migration) | 4절 초기 구성 수행 여부(Flyway는 스키마를 만들지 않음) |
 | `permission denied for database project202701` | 접속 계정이 `p27_web`/`p27_migration`인지 |
 | `permission denied for table ...` / `... for column ...` (web) | V002 적용 여부(`flyway_schema_history`에 2). 적용 후라면 허용되지 않은 작업이다(데이터 사전 4절). 직접 GRANT하지 말고 새 migration으로 바꾼다 |
-| `Connection refused`, 시간 초과 | 서버 `postgresql.conf`의 `listen_addresses`, 방화벽 5432 |
+| `Connection refused`, 시간 초과 | 로컬 PostgreSQL 서비스 실행 여부(`Get-Service postgresql*`), URL의 포트가 그 서버 포트인지(1.1절) |
+| `function uuidv7() does not exist` (db-migration) | 2026-12-03 이전 migration 파일로 실행했다. 최신 소스로 다시 빌드한다(D-054) |
 | `no pg_hba.conf entry for host ...` | 서버 `pg_hba.conf`에 접속 PC 주소 대역과 `scram-sha-256` 항목. 수정 후 설정 재적재 |
-| `password authentication failed` | 계정 이름, `\password`로 입력한 비밀번호, 환경변수 값 |
+| `password authentication failed` | 계정 이름, `\password`로 입력한 비밀번호, 환경변수 값. PostgreSQL 13에서 `password_encryption` 지정 없이 만든 계정은 md5로 저장되어 `scram-sha-256` 인증에 실패한다. 관리자로 `SET password_encryption = 'scram-sha-256';` 후 `\password <계정>`으로 다시 설정(D-054) |
 | psql 한글 메시지가 깨짐 | 콘솔 출력만 깨지는 경우 `chcp 65001` 후 실행 |
 
 ## 10. 보안 주의
@@ -188,7 +216,7 @@ DROP ROLE IF EXISTS p27_collector;
 | `Doc/DB/sql/00_bootstrap.sql` | 계정(`p27_migration`, `p27_web`)·DB·스키마 초기 구성 (psql 전용) |
 | `Doc/DB/sql/01_admin_user.sql` | 기본 관리자 계정 2개 생성, migration 적용 후 1회. 비밀번호는 실행 전에 직접 기입 |
 | `Doc/DB/sql/V001__*.sql` ~ `V004__*.sql` | migration 문서용 사본(원본 + 머리말 4줄). **직접 실행 금지** |
-| `db-migration/src/main/resources/db/migration/` | Flyway migration. 현재 V001~V004 |
+| `db-migration/src/main/resources/db/migration/` | Flyway migration. 현재 V001~V005 |
 | `db-migration/src/main/resources/db/migration-legacy/` | 이전 계획 migration V001~V011 보관(적용하지 않음) |
 | `Doc/CheckList/Project202701_sub01_DEV-00_개발자검증목록.md` | DEV-00 개발자 검증 목록 |
 
@@ -198,6 +226,8 @@ DROP ROLE IF EXISTS p27_collector;
 |---|---|
 | 2026-12-02 | 최초 작성 (sub01 DEV-00, D-035·D-036. 별도 DB project202702) |
 | 2026-12-02 | 계정을 새로 만드는 방식으로 변경(D-037) |
+| 2026-12-03 | 공용 개발 DB 대신 개발자별 로컬 PostgreSQL 18 사용(D-053). 1.1절 추가, 접속 주소를 `localhost:<포트>`로 변경, db-dev용 `P27_DB_DEV_URL` 추가 |
+| 2026-12-03 | PostgreSQL 13 이상 호환으로 변경(D-054): 기본 키 함수 `gen_uuid_v7()`, 1.1절 PG 18 설치 안내 삭제, 1.2절 재구성 절차 추가 |
 | 2026-12-02 | 사용자 지시로 이전 계획 DB 없이 새로 구성하는 기준으로 변경(D-038): DB `project202701`, 계정 `p27_migration`·`p27_web`, migration은 기본 위치 `db/migration`. 프로필 `vuln`과 대상 DB 확인 장치 제거 |
 | 2026-12-02 | 개발자 검증 통과(VERIFIED) |
 | 2026-12-02 | V003 업로드 기록(`upload_batch`) 추가(sub01 DEV-01-01). 공지 업로드 전 시스템 설정에서 파일 저장 위치 지정 필요 |

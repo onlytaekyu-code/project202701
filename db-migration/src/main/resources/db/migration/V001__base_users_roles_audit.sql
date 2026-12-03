@@ -6,6 +6,7 @@
 --       적용 결과와 같은 구조로 만든다. 다른 점은 역할 설명 문구(sub01 §2.2)뿐이다.
 -- 스키마: Flyway spring.flyway.schemas=app 이므로 객체는 app 스키마에 생성된다.
 -- 주의: 적용된 이후에는 이 파일을 수정하지 않는다. 변경은 새 migration으로 추가한다.
+-- 예외 수정(2026-12-03, D-054): 기본 키 기본값 uuidv7()(PostgreSQL 18 전용)을 gen_uuid_v7()(V001 정의, PostgreSQL 13 이상)로 바꿨다. 이전 파일로 만든 DB는 다시 구성한다(DB 환경 명세 8절).
 -- =====================================================================
 
 -- ---------------------------------------------------------------------
@@ -25,6 +26,33 @@ END;
 $$;
 
 COMMENT ON FUNCTION tg_reject_modification() IS 'append-only 테이블 보호: UPDATE/DELETE/TRUNCATE 거부';
+
+-- 기본 키 UUIDv7 생성(D-054). PostgreSQL 18 내장 uuidv7()과 같은 형식(RFC 9562 version 7)을
+-- PostgreSQL 13 이상에서 만든다. 내장 함수와 이름을 다르게 두어 18에서도 이 함수를 쓴다(버전과 관계없이 같은 동작).
+-- 앞 48비트는 Unix epoch 밀리초, 나머지는 gen_random_uuid()(PostgreSQL 13 내장)의 난수다.
+-- gen_random_uuid()가 variant(10)와 version 4(0100)를 이미 두므로 version 자리(바이트 6 상위 4비트,
+-- set_bit 번호 52~55)의 52·53 비트를 켜서 0111(7)로 만든다.
+-- 같은 밀리초 안의 생성 순서는 보장하지 않는다. id는 정렬의 마지막 보조 키로만 쓴다(시간 순서는 created_at).
+CREATE FUNCTION gen_uuid_v7() RETURNS uuid
+    LANGUAGE sql
+    VOLATILE
+    SET search_path = app, pg_temp
+AS $$
+    SELECT encode(
+        set_bit(
+            set_bit(
+                overlay(uuid_send(gen_random_uuid())
+                        PLACING substring(int8send(floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint) FROM 3)
+                        FROM 1 FOR 6),
+                52, 1),
+            53, 1),
+        'hex')::uuid;
+$$;
+
+COMMENT ON FUNCTION gen_uuid_v7() IS '기본 키 UUIDv7 생성(PostgreSQL 13 이상 호환, D-054)';
+-- 일반 함수는 PUBLIC EXECUTE를 회수한다(데이터 사전 1절). 기본값은 INSERT하는 계정 권한으로 실행되므로
+-- 웹 계정의 EXECUTE는 V002에서 준다.
+REVOKE EXECUTE ON FUNCTION gen_uuid_v7() FROM PUBLIC;
 
 -- ---------------------------------------------------------------------
 -- 2. 사용자·역할
@@ -52,7 +80,7 @@ INSERT INTO roles (code, name, description) VALUES
 -- 사용자 계정. 비밀번호는 해시만 저장한다(평문 저장 금지, BCrypt cost 12, D-020).
 -- 해시가 없는 계정은 활성화할 수 없다.
 CREATE TABLE users (
-    id                  uuid PRIMARY KEY DEFAULT uuidv7(),
+    id                  uuid PRIMARY KEY DEFAULT gen_uuid_v7(),
     login_id            text NOT NULL,
     display_name        text NOT NULL,
     password_hash       text,
@@ -118,7 +146,7 @@ COMMENT ON TABLE app_settings IS '민감정보 없는 업무 설정(키-값). �
 -- 업무 변경과 같은 트랜잭션에서 기록한다(CLAUDE.md §8.2).
 -- 비밀번호·토큰·공지 원문·파일 경로는 detail에 넣지 않는다.
 CREATE TABLE audit_logs (
-    id             uuid PRIMARY KEY DEFAULT uuidv7(),
+    id             uuid PRIMARY KEY DEFAULT gen_uuid_v7(),
     occurred_at    timestamptz NOT NULL DEFAULT now(),
     actor_user_id  uuid REFERENCES users (id),
     actor_label    text NOT NULL,

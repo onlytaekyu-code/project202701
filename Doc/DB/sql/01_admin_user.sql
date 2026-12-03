@@ -8,6 +8,7 @@
 --   DB 안에서 BCrypt cost 12로 해시해 저장한다(D-020).
 --   비밀번호를 적은 상태로 이 파일을 저장·커밋하지 않는다. 실행 후 pgAdmin Query History의 실행 기록도 지운다.
 -- pgcrypto: 해시 생성에만 쓰고 같은 트랜잭션에서 제거한다. 이미 설치되어 있으면 CREATE에서 오류가 나고 전체가 취소된다.
+--   PostgreSQL 13 이상에서 pgcrypto는 신뢰된 확장이라 p27_migration(DB 소유자)으로도 설치할 수 있다(D-054).
 -- 같은 로그인 ID가 이미 있으면 오류가 나고 전체가 취소된다.
 -- 이전 계획 DB용 원본: Doc/261202/DB/sql/01_admin_user.sql
 

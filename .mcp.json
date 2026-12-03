@@ -9,13 +9,6 @@
       "command": "cmd",
       "args": ["/c", "npx", "-y", "@modelcontextprotocol/server-postgres@0.6.2", "${P27_DB_DEV_URL}"]
     },
-    "github": {
-      "type": "http",
-      "url": "https://api.githubcopilot.com/mcp/",
-      "headers": {
-        "Authorization": "Bearer ${GITHUB_PAT}"
-      }
-    },
     "playwright": {
       "type": "stdio",
       "command": "cmd",
