@@ -6,6 +6,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import com.security.common.error.FieldErrorItem;
@@ -26,6 +27,10 @@ final class HistoryRules {
 	static final Set<String> BATCH_STATUSES = Set.of("RECEIVED", "MAPPED", "PREVIEWED", "COMMITTED", "FAILED",
 			"DUPLICATE");
 	static final Set<String> RECEIPT_FILTERS = Set.of("RECEIVED", "CANDIDATE", "EXCLUDED", "WARNING");
+	/** 정렬 필드(요청 값) -> 조회 조건의 정렬 코드. 매퍼는 코드별 고정 SQL만 쓴다. */
+	static final Map<String, String> SORT_FIELDS = Map.of("createdAt", "CREATED_AT", "reportMonth", "REPORT_MONTH",
+			"filename", "FILENAME", "committedAt", "COMMITTED_AT");
+	static final String DEFAULT_SORT = "createdAt,desc";
 
 	private HistoryRules() {
 	}
@@ -53,15 +58,31 @@ final class HistoryRules {
 		String source = text(query.source(), "source", errors);
 		int page = page(query.page(), errors);
 		int size = size(query.size(), errors);
+		String[] sort = sort(query.sort(), errors);
 		if (!errors.isEmpty()) {
 			return new Parsed(null, page, size, errors);
 		}
 		OffsetDateTime createdFrom = from == null ? null : from.atStartOfDay(DISPLAY_ZONE).toOffsetDateTime();
 		OffsetDateTime createdTo = to == null ? null : to.plusDays(1).atStartOfDay(DISPLAY_ZONE).toOffsetDateTime();
 		UploadHistoryCriteria criteria = new UploadHistoryCriteria(kind, createdFrom, createdTo, reportMonth, status,
-				q == null ? null : LikePatterns.contains(q), source == null ? null : LikePatterns.contains(source), size,
-				(long) page * size);
+				q == null ? null : LikePatterns.contains(q), source == null ? null : LikePatterns.contains(source),
+				SORT_FIELDS.get(sort[0]), "desc".equals(sort[1]), size, (long) page * size);
 		return new Parsed(criteria, page, size, List.of());
+	}
+
+	/** 정렬: "필드,asc|desc". 비면 등록일 내림차순. 결과는 [필드, 방향]. */
+	static String[] sort(String raw, List<FieldErrorItem> errors) {
+		String value = blankToNull(raw);
+		if (value == null) {
+			value = DEFAULT_SORT;
+		}
+		String[] parts = value.split(",", -1);
+		if (parts.length != 2 || !SORT_FIELDS.containsKey(parts[0])
+				|| !("asc".equals(parts[1]) || "desc".equals(parts[1]))) {
+			errors.add(new FieldErrorItem("sort", "NOT_ALLOWED", "허용되지 않은 정렬입니다."));
+			return DEFAULT_SORT.split(",");
+		}
+		return parts;
 	}
 
 	/** 수신 행 목록 필터: 상태(RECEIVED/CANDIDATE/EXCLUDED) 또는 WARNING(경고 있는 행). null이면 전체. */

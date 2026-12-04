@@ -2,11 +2,15 @@
  * sub01 SCR-06 공지 업로드 상세(DEV-01-03).
  * - GET .../{id}/summary: 업로드 기록, 건수, 원래 업로드(중복 기록이면), 같은 파일의 중복 시도.
  * - GET .../{id}/receipts?filter=&page=&size=: 수신 행(정상·후보·제외·경고). 적재한 업로드만 행이 있다.
+ * - 수신 행 "보기": GET .../{id}/receipts/{receiptId}로 표준 필드 전체와 원본 셀 전체(매핑하지 않은 열, 원래 값·수식 포함)를
+ *   대화상자로 보인다(D-065).
+ * - 실패(FAILED) 업로드는 실패 사유를 상태와 함께 보인다. 거부한 파일은 저장하지 않으므로 내려받을 수 없다.
  * - 원본 내려받기(작업자 이상): fetch로 받아 저장한다. 오류(파일 없음·변경됨)는 화면에 안내한다.
  * - 서버 값은 textContent로만 넣는다.
  */
 
 import { apiFetch, contextPath } from "../../core/api.js";
+import { closeDialog, openDialog } from "../../core/dialog.js";
 import { clear, el, setText } from "../../core/dom.js";
 import { withBusyButton } from "../../core/form.js";
 import { formatDateTime } from "../../core/format.js";
@@ -39,7 +43,24 @@ const REASON_LABELS = {
 	COMPLETED_AT_UNPARSED: "조치일 해석 실패(원문 보존)",
 	FORMULA_IN_CORE_FIELD: "출처·제목·내용이 수식 셀",
 	MERGED_VALUE: "병합 셀 값 사용",
+	FORMULA_NO_CACHED_VALUE: "수식 결과가 저장되지 않은 셀(값 없음으로 처리)",
+	HIDDEN_ROW: "숨김 행",
+	HIDDEN_COLUMN: "숨김 열 값 사용",
 };
+/* 서버 WorkbookRejectedException.Reason(실패 사유) */
+const FAILURE_LABELS = {
+	NOT_XLSX: "XLSX 파일이 아님",
+	ENCRYPTED: "암호가 걸린 파일",
+	MACRO_NOT_ALLOWED: "매크로가 포함된 파일",
+	UNREADABLE: "읽을 수 없는 파일(손상 또는 허용 범위 초과)",
+	EMPTY: "시트나 내용이 없는 파일",
+	TOO_MANY_SHEETS: "시트 수 초과(최대 20개)",
+	TOO_MANY_ROWS: "행 수 초과(시트당 최대 5,000행)",
+	TOO_MANY_COLUMNS: "열 수 초과(최대 100열)",
+	TOO_LARGE: "크기 초과",
+	EMPTY_FILE: "빈 파일",
+};
+const CELL_TYPES = { STRING: "문자", NUMERIC: "숫자", DATE: "날짜", BOOLEAN: "참거짓", ERROR: "오류" };
 
 const page = document.getElementById("advisory-history-detail-page");
 
@@ -65,11 +86,16 @@ if (page) {
 	const receiptPrev = document.getElementById("receipt-prev");
 	const receiptNext = document.getElementById("receipt-next");
 	const receiptPageInfo = document.getElementById("receipt-page-info");
+	const receiptDialog = document.getElementById("receipt-dialog");
+	const receiptDialogState = document.getElementById("receipt-dialog-state");
+	const receiptDialogContent = document.getElementById("receipt-dialog-content");
+	const receiptDialogCells = document.querySelector("#receipt-dialog-cells tbody");
 
 	let detail = null;
 	let receiptPage = 0;
 	let receiptTotalPages = 1;
 	let receiptSeq = 0;
+	let receiptDetailSeq = 0;
 
 	function showAlert(message, traceId) {
 		clear(alertBox).append(el("p", {}, message));
@@ -109,7 +135,9 @@ if (page) {
 		setText(document.getElementById("detail-file"),
 			`${batch.originalFilename || "(파일명 없음)"} (${batch.fileSize.toLocaleString("ko-KR")} 바이트)`);
 		setText(document.getElementById("detail-month"), batch.reportMonth);
-		setText(document.getElementById("detail-status"), STATUS_LABELS[batch.status] || batch.status);
+		const statusText = STATUS_LABELS[batch.status] || batch.status;
+		setText(document.getElementById("detail-status"), batch.status === "FAILED" && batch.failureReason
+			? `${statusText} - ${FAILURE_LABELS[batch.failureReason] || batch.failureReason}` : statusText);
 		setText(document.getElementById("detail-created"), `${formatDateTime(batch.createdAt)} ${batch.createdBy || ""}`);
 		setText(document.getElementById("detail-sha256"), batch.fileSha256);
 		setText(document.getElementById("detail-sheet"),
@@ -234,7 +262,90 @@ if (page) {
 			el("td", { className: "cell-wrap" }, row.title || ""),
 			el("td", { className: "cell-wrap" }, row.content || ""),
 			el("td", {}, row.registered || ""),
-			el("td", { className: "cell-wrap" }, notes.join(", ")));
+			el("td", { className: "cell-wrap" }, notes.join(", ")),
+			el("td", {}, row.id ? el("button", {
+				type: "button",
+				className: "button button--secondary button--small",
+				"data-receipt-id": row.id,
+				"aria-label": `${row.rowNumber}행 원본 보기`,
+			}, "보기") : null));
+	}
+
+	async function showReceipt(receiptId) {
+		const seq = ++receiptDetailSeq;
+		receiptDialogContent.hidden = true;
+		receiptDialogState.hidden = false;
+		clear(receiptDialogState).append(el("p", { className: "state__title" }, "불러오는 중입니다."));
+		setText(document.getElementById("receipt-dialog-title"), "수신 행");
+		if (!receiptDialog.open) {
+			openDialog(receiptDialog);
+		}
+		try {
+			const data = await apiFetch(basePath + "/receipts/" + encodeURIComponent(receiptId));
+			if (seq !== receiptDetailSeq) {
+				return;
+			}
+			renderReceiptDetail(data);
+		} catch (error) {
+			if (seq !== receiptDetailSeq) {
+				return;
+			}
+			clear(receiptDialogState).append(
+				el("p", { className: "state__title" }, "수신 행을 불러오지 못했습니다."),
+				el("p", {}, describeApiError(error)));
+			if (error.traceId) {
+				receiptDialogState.append(el("p", { className: "alert__trace" }, "trace ID: " + error.traceId));
+			}
+		}
+	}
+
+	function renderReceiptDetail(data) {
+		setText(document.getElementById("receipt-dialog-title"), `수신 행 - ${data.sheetName} ${data.rowNumber}행`);
+		const notes = [];
+		if (data.exclusionReason) {
+			notes.push("제외 사유: " + (REASON_LABELS[data.exclusionReason] || data.exclusionReason));
+		}
+		if ((data.warnings || []).length > 0) {
+			notes.push("경고: " + data.warnings.map((code) => REASON_LABELS[code] || code).join(", "));
+		}
+		setText(document.getElementById("receipt-dialog-summary"),
+			`상태: ${RECEIPT_LABELS[data.status] || data.status}` + (notes.length > 0 ? " · " + notes.join(" · ") : ""));
+
+		const fields = clear(document.getElementById("receipt-dialog-fields"));
+		for (const field of data.fields || []) {
+			const value = field.value ? field.value : "-";
+			fields.append(el("dt", {}, field.label),
+				el("dd", { className: "cell-wrap" }, value, field.parsed && field.parsed !== field.value
+					? el("span", { className: "cell-muted" }, ` (해석: ${field.parsed})`) : null));
+		}
+
+		clear(receiptDialogCells);
+		for (const cell of data.cells || []) {
+			const extra = [];
+			if (cell.raw) {
+				extra.push("원래 값 " + cell.raw);
+			}
+			if (cell.formulaText) {
+				extra.push("수식 =" + cell.formulaText);
+			}
+			if (cell.noCachedValue) {
+				extra.push("저장된 수식 결과 없음");
+			}
+			if (cell.merged) {
+				extra.push("병합 셀 값");
+			}
+			if (cell.hiddenColumn) {
+				extra.push("숨김 열");
+			}
+			receiptDialogCells.append(el("tr", {},
+				el("td", { className: "mono" }, cell.letter),
+				el("td", {}, cell.field || el("span", { className: "cell-muted" }, "매핑 안 함")),
+				el("td", { className: "cell-wrap" }, cell.value || ""),
+				el("td", {}, (CELL_TYPES[cell.type] || cell.type || "") + (cell.formula ? " (수식)" : "")),
+				el("td", { className: "cell-wrap" }, extra.join(" · "))));
+		}
+		receiptDialogState.hidden = true;
+		receiptDialogContent.hidden = false;
 	}
 
 	async function download() {
@@ -262,6 +373,18 @@ if (page) {
 			announce("원본 파일을 내려받지 못했습니다.");
 		}
 	}
+
+	receiptBody.addEventListener("click", (event) => {
+		const button = event.target.closest("[data-receipt-id]");
+		if (button) {
+			showReceipt(button.getAttribute("data-receipt-id"));
+		}
+	});
+	receiptDialog.addEventListener("click", (event) => {
+		if (event.target.closest("[data-dialog-close]")) {
+			closeDialog(receiptDialog);
+		}
+	});
 
 	receiptFilter.addEventListener("change", () => {
 		receiptPage = 0;

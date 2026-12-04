@@ -9,6 +9,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
+import org.apache.poi.openxml4j.opc.OPCPackage;
+import org.apache.poi.openxml4j.opc.PackageAccess;
+import org.apache.poi.openxml4j.opc.PackagePart;
+import org.apache.poi.openxml4j.opc.PackagingURIHelper;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
@@ -96,12 +100,14 @@ class AdvisoryWorkbookInspectorTest {
 			Row header = sheet.createRow(0);
 			header.createCell(0).setCellValue("출처");
 			header.createCell(1).setCellFormula("\"제\"&\"목\"");
+			header.createCell(2).setCellValue("내용");
 		});
 
 		HeaderCandidate best = inspector.inspect(file).sheets().get(0).headerCandidates().get(0);
 
-		// 계산된 결과가 파일에 없으므로 수식 문자열 대신 빈 값으로 보거나, 저장된 결과가 있으면 그 값을 본다.
-		assertThat(best.cells()).extracting(WorkbookSummary.HeaderCell::text).doesNotContain("\"제\"&\"목\"");
+		// 계산된 결과가 파일에 없으면 수식 문자열도, 계산하지 않은 0도 아닌 값 없음으로 본다(D-065).
+		assertThat(best.cells()).extracting(WorkbookSummary.HeaderCell::column).containsExactly(1, 3);
+		assertThat(best.cells()).extracting(WorkbookSummary.HeaderCell::text).doesNotContain("\"제\"&\"목\"", "0");
 	}
 
 	@Test
@@ -182,6 +188,42 @@ class AdvisoryWorkbookInspectorTest {
 	}
 
 	// ------------------------------------------------------------------ 도우미
+
+	@Test
+	void workbookWithExternalLinkPartIsAcceptedWithWarning() throws Exception {
+		Path file = write("external.xlsx", XSSFWorkbookType.XLSX, workbook -> row(workbook.createSheet("공지"), 0, "출처", "제목"));
+		addPart(file, "/xl/externalLinks/externalLink1.xml", AdvisoryWorkbookInspector.EXTERNAL_LINK_CONTENT_TYPE);
+
+		WorkbookSummary summary = inspector.inspect(file);
+
+		assertThat(summary.warnings()).containsExactly(WorkbookSummary.EXTERNAL_LINKS);
+		assertThat(summary.sheets()).hasSize(1);
+	}
+
+	@Test
+	void workbookWithDataConnectionIsAcceptedWithWarning() throws Exception {
+		Path file = write("connection.xlsx", XSSFWorkbookType.XLSX, workbook -> row(workbook.createSheet("공지"), 0, "출처", "제목"));
+		addPart(file, "/xl/connections.xml", AdvisoryWorkbookInspector.CONNECTIONS_CONTENT_TYPE);
+
+		assertThat(inspector.inspect(file).warnings()).containsExactly(WorkbookSummary.EXTERNAL_LINKS);
+	}
+
+	@Test
+	void plainWorkbookHasNoWarnings() throws Exception {
+		Path file = write("plain.xlsx", XSSFWorkbookType.XLSX, workbook -> row(workbook.createSheet("공지"), 0, "출처", "제목"));
+
+		assertThat(inspector.inspect(file).warnings()).isEmpty();
+	}
+
+	/** 가상 파트를 패키지에 더한다(관계 없이 파트만, 내용은 가상 XML). */
+	private static void addPart(Path file, String partName, String contentType) throws Exception {
+		try (OPCPackage pkg = OPCPackage.open(file.toFile(), PackageAccess.READ_WRITE)) {
+			PackagePart part = pkg.createPart(PackagingURIHelper.createPartName(partName), contentType);
+			try (OutputStream out = part.getOutputStream()) {
+				out.write("<?xml version=\"1.0\" encoding=\"UTF-8\"?><virtual/>".getBytes(StandardCharsets.UTF_8));
+			}
+		}
+	}
 
 	private interface WorkbookContent {
 		void fill(XSSFWorkbook workbook) throws IOException;

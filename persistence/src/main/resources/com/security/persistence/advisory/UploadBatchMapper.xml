@@ -2,7 +2,7 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <!--
   upload_batch(V003). 모든 값은 #{...} 바인딩으로 전달한다(CLAUDE.md §8.1).
-  웹 계정 권한: SELECT, INSERT(V003의 컬럼 목록), UPDATE(status, sheet_summary, revision, updated_at, updated_by,
+  웹 계정 권한: SELECT, INSERT(V003의 컬럼 목록, V014 failure_reason), UPDATE(status, sheet_summary, revision, updated_at, updated_by,
   V004 매핑·확정 컬럼). FOR UPDATE는 upload_batch만 잠근다(OF b).
   id·created_at·updated_at·revision은 DB 기본값을 쓴다.
   이력 검색의 파일명·출처 LIKE 값은 서비스가 LikePatterns로 escape한 값이며 ESCAPE '\'를 명시한다.
@@ -14,7 +14,8 @@
 		b.storage_root, b.storage_key, b.status, b.duplicate_of, b.note, b.sheet_summary::text AS sheet_summary,
 		b.request_key, b.revision, b.created_at, b.created_by, u.login_id AS created_by_login, b.updated_at,
 		b.sheet_index, b.header_row, b.field_map::text AS field_map, b.header_fingerprint, b.save_template,
-		b.preview_summary::text AS preview_summary, b.import_mapping_id, b.commit_request_key, b.committed_at, b.committed_by
+		b.preview_summary::text AS preview_summary, b.import_mapping_id, b.commit_request_key, b.committed_at, b.committed_by,
+		b.failure_reason
 	</sql>
 
 	<select id="lockTransaction" resultType="int" flushCache="true" useCache="false">
@@ -58,12 +59,12 @@
 		INSERT INTO app.upload_batch (
 			kind, report_month, original_filename, file_size, file_sha256,
 			storage_root, storage_key, status, duplicate_of, note, sheet_summary,
-			request_key, created_by, updated_by
+			request_key, failure_reason, created_by, updated_by
 		) VALUES (
 			#{kind}, #{reportMonth}, #{originalFilename}, #{fileSize}, #{fileSha256},
 			#{storageRoot,jdbcType=VARCHAR}, #{storageKey,jdbcType=VARCHAR}, #{status}, #{duplicateOf,jdbcType=OTHER},
 			#{note,jdbcType=VARCHAR}, #{sheetSummary,jdbcType=OTHER},
-			#{requestKey}, #{actorId}, #{actorId}
+			#{requestKey}, #{failureReason,jdbcType=VARCHAR}, #{actorId}, #{actorId}
 		)
 	</insert>
 
@@ -141,12 +142,24 @@
 		<include refid="historyWhere"/>
 	</select>
 
+	<!-- 정렬 열은 서비스가 허용한 코드(sortField)만 고정 SQL로 바꾼다(값을 SQL에 넣지 않음, sub01 §6.3·§8.1). -->
 	<select id="selectHistory" resultType="com.security.persistence.advisory.UploadBatchRow">
 		SELECT <include refid="columns"/>
 		FROM app.upload_batch b
 		JOIN app.users u ON u.id = b.created_by
 		<include refid="historyWhere"/>
-		ORDER BY b.created_at DESC, b.id DESC
+		ORDER BY
+		<choose>
+			<when test="sortField == 'REPORT_MONTH'">b.report_month</when>
+			<when test="sortField == 'FILENAME'">b.original_filename</when>
+			<when test="sortField == 'COMMITTED_AT'">b.committed_at</when>
+			<otherwise>b.created_at</otherwise>
+		</choose>
+		<choose>
+			<when test="sortDesc">DESC NULLS LAST</when>
+			<otherwise>ASC NULLS LAST</otherwise>
+		</choose>,
+		b.created_at DESC, b.id DESC
 		LIMIT #{limit} OFFSET #{offset}
 	</select>
 

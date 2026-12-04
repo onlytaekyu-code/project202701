@@ -30,7 +30,7 @@
 | 그룹 | 테이블 | migration | 변경 정책 |
 |---|---|---|---|
 | 사용자·감사 | `roles`, `users`, `user_roles`, `app_settings`, `audit_logs` | V001 | `audit_logs` append-only |
-| 공지 업로드 | `upload_batch` | V003, V004 | 삭제 없음. 업로드 시도 1건 = 1행, 같은 파일·기준월 재업로드는 `DUPLICATE` 행 |
+| 공지 업로드 | `upload_batch` | V003, V004, V014 | 삭제 없음. 업로드 시도 1건 = 1행, 같은 파일·기준월 재업로드는 `DUPLICATE` 행, 형식 검사 거부는 `FAILED` 행(V014) |
 | 공지 적재 | `import_mapping`, `advisory_receipt` | V004 | 양식은 버전 보존, 수신 행 append-only |
 | 공지·추출 후보 | `advisory`, `advisory_revision`, `advisory_cve_candidate`, `advisory_affected_candidate` | V005, V007, V008 | 공지·판 삭제 없음. 후보는 초안(DRAFT) 판을 다시 추출할 때만 지우고 새로 넣는다 |
 | 표준 제품 | `product_category`, `product_master`, `product_master_history`, `product_alias` | V006 | 삭제 없음(상태 ACTIVE/INACTIVE). 이력 append-only |
@@ -58,10 +58,10 @@
 | `user_roles` | 전체 | `user_id`, `role_code`, `granted_by` | - | 전체 |
 | `app_settings` | 전체 | `setting_key`, `value_json`, `description`, `updated_by` | `value_json`, `description`, `revision`, `updated_at`, `updated_by` | - |
 | `audit_logs` | 전체 | `actor_user_id`, `actor_label`, `action`, `object_type`, `object_id`, `outcome`, `source_ip`, `correlation_id`, `request_key`, `detail` | - | - |
-| `upload_batch` (V003, V004) | 전체 | `kind`, `report_month`, `original_filename`, `file_size`, `file_sha256`, `storage_root`, `storage_key`, `status`, `duplicate_of`, `note`, `sheet_summary`, `request_key`, `created_by`, `updated_by` | `status`, `sheet_summary`, `revision`, `updated_at`, `updated_by`, (V004) `sheet_index`, `header_row`, `field_map`, `header_fingerprint`, `save_template`, `preview_summary`, `import_mapping_id`, `commit_request_key`, `committed_at`, `committed_by` | - |
+| `upload_batch` (V003, V004, V014) | 전체 | `kind`, `report_month`, `original_filename`, `file_size`, `file_sha256`, `storage_root`, `storage_key`, `status`, `duplicate_of`, `note`, `sheet_summary`, `request_key`, `created_by`, `updated_by`, (V014) `failure_reason` | `status`, `sheet_summary`, `revision`, `updated_at`, `updated_by`, (V004) `sheet_index`, `header_row`, `field_map`, `header_fingerprint`, `save_template`, `preview_summary`, `import_mapping_id`, `commit_request_key`, `committed_at`, `committed_by` | - |
 | `import_mapping` (V004, V009) | 전체 | `kind`, `header_fingerprint`, `version`, `header_texts`, `field_map`, `active`, `created_by`, `updated_by` | `active`, `updated_at`, `updated_by`, (V009) `template_name` | - |
 | `advisory` (V005, V007) | 전체 | `origin_receipt_id`, `created_by` | (V007) `internal_vulnerability_id` | - |
-| `advisory_revision` (V005, V007, V008) | 전체 | `advisory_id`, `rev_no`, `receipt_id`, `status`, `rules_version`, `extracted_at`, `extracted_by`, `cve_count`, `candidate_count`, `affected_section`, `attachment_only`, `truncated`, `created_by`, `updated_by`, (V008) `based_on_revision_id` | `status`, `rules_version`, `extracted_at`, `extracted_by`, `cve_count`, `candidate_count`, `affected_section`, `attachment_only`, `truncated`, `row_version`, `updated_at`, `updated_by`, (V007) `source_input`, `review_note`, `submitted_at`, `submitted_by`, `decided_at`, `decided_by`, `decision_note`, `defer_reason`, `linked_advisory_id`, `linked_at`, `linked_by`, `candidate_changed` | - |
+| `advisory_revision` (V005, V007, V008, V015) | 전체 | `advisory_id`, `rev_no`, `receipt_id`, `status`, `rules_version`, `extracted_at`, `extracted_by`, `cve_count`, `candidate_count`, `affected_section`, `attachment_only`, `truncated`, `created_by`, `updated_by`, (V008) `based_on_revision_id` | `status`, `rules_version`, `extracted_at`, `extracted_by`, `cve_count`, `candidate_count`, `affected_section`, `attachment_only`, `truncated`, `row_version`, `updated_at`, `updated_by`, (V007) `source_input`, `review_note`, `submitted_at`, `submitted_by`, `decided_at`, `decided_by`, `decision_note`, `defer_reason`, `linked_advisory_id`, `linked_at`, `linked_by`, `candidate_changed`, (V015) `classification`, `classification_reason` | - |
 | `advisory_cve_candidate`, `advisory_affected_candidate` (V005) | 전체 | 전체 | - | 전체 |
 | `product_category` (V006, V013) | 전체 | (V013) `code`, `label`, `sort_order`, `updated_by` | (V013) `label`, `active`, `sort_order`, `row_version`, `updated_at`, `updated_by` | - |
 | `product_master` (V006) | 전체 | `vendor_name`, `product_name`, `vendor_norm`, `product_norm`, `category_code`, `version_scheme`, `omitted_component`, `cpe`, `purl`, `created_by`, `updated_by` | 위 이름·분류·버전 규칙·식별자 컬럼, `status`, `row_version`, `updated_at`, `updated_by` | - |
@@ -205,12 +205,12 @@ NULL 열: `PK` 기본 키, `N` NOT NULL, `Y` NULL 허용. 제약의 정확한 �
 | `original_filename` | text | N |  |  | 표시용 원본 파일명(경로 제외, 255자 이하). 파일 접근에 쓰지 않음 |
 | `file_size` | bigint | N |  |  | 바이트, 1~20MB |
 | `file_sha256` | text | N |  |  | 소문자 16진수 64자 |
-| `storage_root` | text | Y |  |  | 업로드 당시 저장 위치. `DUPLICATE`는 NULL |
-| `storage_key` | text | Y |  |  | `advisory/YYYY/MM/<UUID>.xlsx`(서버 생성). `DUPLICATE`는 NULL |
+| `storage_root` | text | Y |  |  | 업로드 당시 저장 위치. `DUPLICATE`·`FAILED`는 NULL |
+| `storage_key` | text | Y |  |  | `advisory/YYYY/MM/<UUID>.xlsx`(서버 생성). `DUPLICATE`·`FAILED`는 NULL |
 | `status` | text | N |  |  | `RECEIVED`, `MAPPED`, `PREVIEWED`, `COMMITTED`, `FAILED`, `DUPLICATE`(sub01 §4.4) |
 | `duplicate_of` | uuid | Y |  | upload_batch(id) | `DUPLICATE`일 때 원래 업로드 |
 | `note` | text | Y |  |  | 비고 500자 이내 |
-| `sheet_summary` | jsonb | Y |  |  | 분석 결과: 시트별 이름·숨김·행 수·열 수·헤더 후보(헤더 셀 값만). 256KB 이하 |
+| `sheet_summary` | jsonb | Y |  |  | 분석 결과: 시트별 이름·숨김·행 수·열 수·헤더 후보(헤더 셀 값만), 통합 문서 경고 `warnings`(예: `EXTERNAL_LINKS`, 2026-12-04 이후 업로드부터, D-066). 256KB 이하 |
 | `request_key` | text | N |  |  | 요청 키(D-027), 유일 |
 | `revision` | bigint | N | `0` |  |  |
 | `created_at` | timestamptz | N | `now()` |  |  |
@@ -218,7 +218,7 @@ NULL 열: `PK` 기본 키, `N` NOT NULL, `Y` NULL 허용. 제약의 정확한 �
 | `updated_at` | timestamptz | N | `now()` |  |  |
 | `updated_by` | uuid | N |  | users(id) |  |
 
-- 제약: `uq_upload_batch_request_key`, `ck_upload_batch_kind`, `ck_upload_batch_report_month`, `ck_upload_batch_filename`, `ck_upload_batch_file_size`, `ck_upload_batch_sha256`, `ck_upload_batch_status`, `ck_upload_batch_duplicate`(DUPLICATE ⇔ 원래 업로드 있음·파일 없음), `ck_upload_batch_storage_root_len`, `ck_upload_batch_storage_key`, `ck_upload_batch_note_len`, `ck_upload_batch_sheet_summary_size`, `ck_upload_batch_request_key_len`, `ck_upload_batch_revision`
+- 제약: `uq_upload_batch_request_key`, `ck_upload_batch_kind`, `ck_upload_batch_report_month`, `ck_upload_batch_filename`, `ck_upload_batch_file_size`, `ck_upload_batch_sha256`, `ck_upload_batch_status`, `ck_upload_batch_file_presence`(V014, `ck_upload_batch_duplicate` 대체: DUPLICATE는 원래 업로드 있음·파일 없음, FAILED는 원래 업로드·파일 없음, 나머지는 파일 있음), `ck_upload_batch_failure_reason`(V014: FAILED ⇔ 사유 코드 있음), `ck_upload_batch_storage_root_len`, `ck_upload_batch_storage_key`, `ck_upload_batch_note_len`, `ck_upload_batch_sheet_summary_size`, `ck_upload_batch_request_key_len`, `ck_upload_batch_revision`
 - 인덱스: `uq_upload_batch_active_file`(종류·SHA-256·기준월 유일, `DUPLICATE`·`FAILED` 제외: 같은 파일·기준월을 두 번 적재하지 않음), `ix_upload_batch_sha256`, `ix_upload_batch_created_at`, `ix_upload_batch_status`
 - V004 추가 컬럼(매핑·미리보기·확정, 업로드 1건 = 공지 시트 1개):
 
@@ -233,6 +233,13 @@ NULL 열: `PK` 기본 키, `N` NOT NULL, `Y` NULL 허용. 제약의 정확한 �
   | `commit_request_key`, `committed_at`, `committed_by` | text, timestamptz, uuid | 확정 요청 키(유일)·시각·사용자 |
 
   제약: `ck_upload_batch_mapping_present`(MAPPED·PREVIEWED·COMMITTED는 매핑 필수), `ck_upload_batch_committed`(확정 정보는 COMMITTED와 함께), `uq_upload_batch_commit_request_key` 외 범위·크기 제약.
+- V014 추가 컬럼(업로드 실패 기록, D-065):
+
+  | 컬럼 | 타입 | 설명 |
+  |---|---|---|
+  | `failure_reason` | text | `FAILED`일 때 거부 사유 코드: `NOT_XLSX`, `ENCRYPTED`, `MACRO_NOT_ALLOWED`, `UNREADABLE`, `EMPTY`, `TOO_MANY_SHEETS`, `TOO_MANY_ROWS`, `TOO_MANY_COLUMNS`, `TOO_LARGE`, `EMPTY_FILE`. 그 밖에는 NULL |
+
+  파일 내용 검사(형식·암호·매크로·손상·한도)에서 거부된 업로드는 파일을 저장하지 않고 `FAILED` 행으로 남긴다(별도 트랜잭션). 크기 초과·빈 파일·입력 오류는 서버가 파일을 받기 전에 거부하므로 행을 남기지 않는다. 같은 요청 키로 다시 보내면 같은 400을 돌려준다.
 - 중복 판단(D-039-3): 같은 SHA-256·같은 기준월이면 파일명과 관계없이 `DUPLICATE` 행을 남기고 원래 업로드를 가리킨다. 같은 파일이 다른 기준월로만 있으면 사용자 확인 후 새 업로드로 받는다. 서비스는 요청 키와 파일 해시로 트랜잭션 advisory lock을 잡고 판단한다.
 
 ### import_mapping  (V004)
@@ -273,7 +280,7 @@ NULL 열: `PK` 기본 키, `N` NOT NULL, `Y` NULL 허용. 제약의 정확한 �
 | `required_action`, `remark`, `action_detail` | text | Y |  |  | 조치 필요사항·비고·조치 내용(원문) |
 | `action_due_raw`, `action_due_on` | text, date | Y |  |  | 조치 예정일 원문과 해석 결과 |
 | `completed_raw`, `completed_on` | text, date | Y |  |  | 조치일 원문과 해석 결과 |
-| `raw_cells` | jsonb | N |  |  | 값 있는 셀 전체 `[{c, v, t, f, m}]`(열, 표시값, 유형, 수식, 병합 값). 매핑하지 않은 열 포함. 1MB 이하 |
+| `raw_cells` | jsonb | N |  |  | 값 있는 셀 전체 `[{c, v, t, f, m, r?, x?, k?}]`(열, 표시값, 유형, 수식, 병합 값, 원래 값(숫자·날짜·참거짓·오류가 표시값과 다를 때), 수식 원문(수식 셀), 저장된 수식 결과 없음이면 `k: false`, 숨김 열이면 `h: true`). `r`·`x`·`k`·`h`는 2026-12-04 이후 적재분부터 있고 없으면 생략(D-065, D-066). 매핑하지 않은 열 포함. 1MB 이하 |
 | `created_at`, `created_by` | | N | | users(id) | |
 
 - 제약: `uq_advisory_receipt_row`(업로드·시트·행), `ck_advisory_receipt_sheet_index`, `ck_advisory_receipt_sheet_name`, `ck_advisory_receipt_row_no`, `ck_advisory_receipt_status`, `ck_advisory_receipt_exclusion`, `ck_advisory_receipt_warnings`, `ck_advisory_receipt_text_len`(셀당 32,767자), `ck_advisory_receipt_raw_cells`
@@ -320,9 +327,11 @@ NULL 열: `PK` 기본 키, `N` NOT NULL, `Y` NULL 허용. 제약의 정확한 �
 | `defer_reason` | text | Y |  |  | (V007) 보류 사유(1,000자) |
 | `linked_advisory_id`, `linked_at`, `linked_by` | uuid, timestamptz, uuid | Y |  | advisory(id), users(id) | (V007) 재수신 연결 대상 공지(D-052-2). 셋 다 있거나 셋 다 없음 |
 | `candidate_changed` | boolean | N | `false` |  | (V007) 편집본을 만든 뒤 다시 추출해 후보가 바뀜(편집본 저장 시 해제, 이 동안 검토 요청 불가) |
+| `classification` | text | N | `VULNERABILITY` |  | (V015) 판 분류. `VULNERABILITY`(승인하면 취약점 목록 반영), `NOTICE`(안내 사항, 취약점 목록 미반영 종결, D-068) |
+| `classification_reason` | text | Y |  |  | (V015) 안내로 분류한 사유(1~1,000자). `NOTICE`일 때만 있고 반드시 있음 |
 | `created_at`, `created_by`, `updated_at`, `updated_by` | | N | | users(id) | |
 
-- 제약: `uq_advisory_revision_no`(공지·판 번호), `uq_advisory_revision_receipt`(수신 행), `ck_advisory_revision_rev_no`, `ck_advisory_revision_status`, `ck_advisory_revision_rules_version`, `ck_advisory_revision_counts`, `ck_advisory_revision_row_version`, (V007) `ck_advisory_revision_review_text`, `ck_advisory_revision_link`, (V008) `ck_advisory_revision_basis`(1판은 수신 행 있음·근거 판 없음, 정정판은 반대)
+- 제약: `uq_advisory_revision_no`(공지·판 번호), `uq_advisory_revision_receipt`(수신 행), `ck_advisory_revision_rev_no`, `ck_advisory_revision_status`, `ck_advisory_revision_rules_version`, `ck_advisory_revision_counts`, `ck_advisory_revision_row_version`, (V007) `ck_advisory_revision_review_text`, `ck_advisory_revision_link`, (V008) `ck_advisory_revision_basis`(1판은 수신 행 있음·근거 판 없음, 정정판은 반대), (V015) `ck_advisory_revision_classification`(분류 값, NOTICE면 사유 필수·그 밖에는 없음)
 - 인덱스: `ix_advisory_revision_status`, (V007) `ix_advisory_revision_linked`, (V008) `uq_advisory_revision_open`(공지당 DRAFT·REVIEW_REQUIRED·DEFERRED 판 1개), `uq_advisory_revision_approved`(공지당 APPROVED 판 1개)
 
 ### advisory_cve_candidate  (V005)
@@ -745,4 +754,6 @@ NULL 열: `PK` 기본 키, `N` NOT NULL, `Y` NULL 허용. 제약의 정확한 �
 | 2026-12-03 | 기본 키 기본값을 `uuidv7()`(PostgreSQL 18 전용)에서 `gen_uuid_v7()`(V001 정의, PostgreSQL 13 이상)로 변경, 함수 EXECUTE 권한 추가(D-054). 기존 DB는 다시 구성 |
 | 2026-12-03 | V006 표준 제품(`product_category`·`product_master`·`product_master_history`·`product_alias`), V007 편집·승인 규칙(`advisory_draft`·`product_request`·`vulnerability`·`vulnerability_internal_seq`·`advisory_vulnerability`·`affected_product`·`affected_product_vulnerability`·`affected_version_rule`, `advisory_revision`·`advisory` 컬럼), V008 정정판·효력 종료, V009 양식 이름 추가, 권한 표 갱신(sub01 DEV-02, D-060). 개발자 적용 대기 |
 | 2026-12-03 | V010 `product_request` 등록할 표준 제품 제안 컬럼(제조사·제품명·분류·버전 비교 방식·생략 자리·CPE·PURL)과 `ck_product_request_proposal`, 웹 계정 INSERT 권한 추가(D-062) |
+| 2026-12-04 | JSON 항목 추가(스키마 변경 없음): `upload_batch.sheet_summary.warnings`, `advisory_receipt.raw_cells` 항목 `h`, 수신 행 경고 `HIDDEN_ROW`·`HIDDEN_COLUMN`(D-066) |
+| 2026-12-04 | V014 `upload_batch.failure_reason`, `ck_upload_batch_duplicate` → `ck_upload_batch_file_presence`·`ck_upload_batch_failure_reason`, 웹 계정 INSERT 권한 추가. `advisory_receipt.raw_cells` 항목 `r`·`x`·`k` 추가(스키마 변경 없음)(sub01 DEV-01 보완, D-065). 개발자 적용 대기 |
 | 2026-12-04 | V011 조직·시스템(`company`·`organization_team`·`system_code_seq`·`system_master`·`organization_history`), V012 자산·설치 제품(`asset_type`·`asset_code_seq`·`asset`·`asset_history`·`asset_software`·`asset_software_history`), V013 공통코드 관리(`product_category` 예약·잠금 컬럼, `code_history`) 추가, 트리거·권한 표 갱신(sub01 DEV-03, D-063·D-064). 개발자 적용 대기 |

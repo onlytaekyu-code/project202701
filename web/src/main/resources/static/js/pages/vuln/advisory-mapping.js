@@ -4,6 +4,11 @@
  * - 미리보기(PUT .../mapping)는 수신 행을 저장하지 않고 건수와 행별 결과만 보여 준다. 응답 revision으로 확정한다.
  * - 매핑을 바꾸면 미리보기가 오래된 것이 되어 확정 버튼을 잠근다(다시 미리보기 필요).
  * - 확정(POST .../commit)은 미리보기 revision과 요청 키를 보낸다. 409는 원인별로 안내한다(TC-17).
+ * - 확정 후에는 추출 검토(이 업로드로 좁힌 목록)와 업로드 상세로 이동할 수 있다.
+ * - 숨김 열은 헤더 옆에 표시하고, 미리보기에서 숨김 행·매핑한 숨김 열 값은 경고로 보인다(D-066).
+ * - 외부 링크·외부 데이터 연결이 있는 파일은 파일 정보 아래에 안내한다(D-066).
+ * - 같은 이름의 헤더가 여러 열이거나 한 필드에 맞는 열이 여럿이면 서버 경고를 보이고 그 필드는 자동으로 고르지 않는다(D-065).
+ * - 매핑을 바꾸고 미리보기 전이면(또는 미리보기 후 확정 전이면) 페이지를 떠나기 전에 확인한다.
  * - 서버·파일 값은 textContent로만 넣는다.
  */
 
@@ -29,6 +34,9 @@ const FIELDS = [
 	["action_due_date", "조치 예정일"],
 	["completed_at", "조치일"],
 ];
+const WORKBOOK_WARNINGS = {
+	EXTERNAL_LINKS: "다른 통합 문서를 참조하는 외부 링크나 외부 데이터 연결이 있는 파일입니다. 서버는 수식을 계산하거나 연결을 열지 않으므로 외부에 접속하지 않고, 파일에 저장된 값을 그대로 씁니다. 값이 최신인지 원본에서 확인해 주세요.",
+};
 const STATUS_LABELS = {
 	RECEIVED: "분석 완료",
 	MAPPED: "매핑 완료",
@@ -53,6 +61,9 @@ const REASON_LABELS = {
 	COMPLETED_AT_UNPARSED: "조치일 해석 실패(원문 보존)",
 	FORMULA_IN_CORE_FIELD: "출처·제목·내용이 수식 셀",
 	MERGED_VALUE: "병합 셀 값 사용",
+	FORMULA_NO_CACHED_VALUE: "수식 결과가 저장되지 않은 셀(값 없음으로 처리)",
+	HIDDEN_ROW: "숨김 행",
+	HIDDEN_COLUMN: "숨김 열 값 사용",
 };
 
 const page = document.getElementById("advisory-mapping-page");
@@ -81,6 +92,7 @@ const nextButton = document.getElementById("preview-next");
 const commitButton = document.getElementById("commit-submit");
 const commitCard = document.getElementById("commit-card");
 const commitDialog = document.getElementById("commit-confirm-dialog");
+const mappingWarnings = document.getElementById("mapping-warnings");
 
 let sheets = [];
 let revision = null;
@@ -89,6 +101,14 @@ let preview = null;
 let previewFresh = false;
 let commitKey = null;
 let pageIndex = 0;
+/* 매핑을 바꿨거나 미리보기를 확정하지 않은 상태(떠나기 전 확인) */
+let dirty = false;
+
+window.addEventListener("beforeunload", (event) => {
+	if (dirty) {
+		event.preventDefault();
+	}
+});
 
 /* ------------------------------------------------------------------ 공통 */
 
@@ -155,6 +175,7 @@ async function init() {
 		const [detail, state] = await Promise.all([apiFetch(apiBase), apiFetch(apiBase + "/mapping")]);
 		loadState.hidden = true;
 		renderFile(detail.batch);
+		renderWorkbookWarnings(detail.warnings || []);
 		revision = state.revision;
 		sheets = detail.sheets || [];
 		const status = detail.batch.status;
@@ -191,6 +212,15 @@ function renderFile(batch) {
 	setText(document.getElementById("file-status"), STATUS_LABELS[batch.status] || batch.status);
 	setText(document.getElementById("file-uploaded"), `${formatDateTime(batch.createdAt)} · ${batch.createdBy}`);
 	fileCard.hidden = false;
+}
+
+function renderWorkbookWarnings(warnings) {
+	const box = document.getElementById("file-warnings");
+	clear(box);
+	box.hidden = warnings.length === 0;
+	for (const code of warnings) {
+		box.append(el("p", {}, WORKBOOK_WARNINGS[code] || code));
+	}
 }
 
 function showDuplicate(original) {
@@ -276,9 +306,11 @@ function renderMapping(header) {
 		select.addEventListener("change", () => onFieldChange(select));
 		mappingBody.append(el("tr", {},
 			el("td", { className: "mono" }, column.letter),
-			el("td", { className: "cell-wrap" }, column.text || "(빈 헤더)"),
+			el("td", { className: "cell-wrap" }, column.text || "(빈 헤더)",
+				column.hidden ? el("span", { className: "badge badge--warning" }, "숨김 열") : null),
 			el("td", {}, select)));
 	}
+	renderHeaderWarnings(header.warnings || []);
 	if (header.template) {
 		setText(mappingSource, `저장한 양식(버전 ${header.template.version})의 매핑을 불러왔습니다. 확인 후 미리보기를 하세요.`);
 	} else {
@@ -286,6 +318,16 @@ function renderMapping(header) {
 	}
 	setText(document.getElementById("mapping-title"),
 		`필드 매핑 - ${header.sheetName}, ${header.headerRow}행 (아래 값 있는 행 ${header.dataRows}개)`);
+}
+
+function renderHeaderWarnings(warnings) {
+	clear(mappingWarnings);
+	mappingWarnings.hidden = warnings.length === 0;
+	if (warnings.length === 0) {
+		return;
+	}
+	mappingWarnings.append(el("p", {}, "헤더를 확인해 주세요."));
+	mappingWarnings.append(el("ul", {}, ...warnings.map((warning) => el("li", {}, warning.message))));
 }
 
 /** 한 표준 필드는 한 열에만: 다른 열에서 같은 필드를 고르면 그쪽 선택을 지운다. */
@@ -313,6 +355,9 @@ function currentFieldMap() {
 }
 
 function markStale() {
+	if (!mappingForm.hidden) {
+		dirty = true;
+	}
 	if (preview) {
 		previewFresh = false;
 		previewStale.hidden = false;
@@ -347,6 +392,8 @@ mappingForm.addEventListener("submit", (event) => {
 			});
 			revision = preview.revision;
 			previewFresh = true;
+			// 미리보기 매핑은 서버에 저장됐다. 확정 전에 떠나면 다시 확인한다.
+			dirty = true;
 			commitKey = newRequestKey();
 			pageIndex = 0;
 			renderPreview();
@@ -470,6 +517,7 @@ commitButton.addEventListener("click", () => {
 				body: { expectedRevision: revision, requestKey: commitKey },
 				timeoutMs: 120000,
 			});
+			dirty = false;
 			renderCommitted(result.counts, result.committedAt, result);
 			toast(result.replayed ? "이미 적재된 결과입니다." : "확정 적재를 마쳤습니다.");
 			announce("확정 적재를 마쳤습니다.");
@@ -496,10 +544,20 @@ function renderCommitted(counts, committedAt, result) {
 			parts.push(`양식 버전 ${result.mappingVersion}`);
 		}
 	}
-	setText(notice, parts.join(" · ") + ". 취약점 정보 추출(다음 단계)은 이후 제공됩니다.");
+	setText(notice, parts.join(" · ") + ". 추출 검토 화면에서 이 업로드의 공지로 취약점 정보를 추출할 수 있습니다.");
 	if (counts) {
 		renderCounts(document.getElementById("commit-counts"), counts);
 	}
+	const actions = clear(document.getElementById("commit-actions"));
+	actions.append(
+		el("a", {
+			className: "button button--primary",
+			href: `${contextPath()}/vuln/advisories/review?batchId=${encodeURIComponent(batchId)}`,
+		}, "추출 검토로 이동"),
+		el("a", {
+			className: "button button--secondary",
+			href: `${contextPath()}/vuln/advisories/history/${encodeURIComponent(batchId)}`,
+		}, "업로드 상세 보기"));
 	commitCard.hidden = false;
 	commitCard.setAttribute("tabindex", "-1");
 	commitCard.focus();

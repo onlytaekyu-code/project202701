@@ -126,6 +126,108 @@ class AdvisoryRowReaderTest {
 		assertThatThrownBy(() -> reader.read(file, 3, 1)).isInstanceOf(IllegalArgumentException.class);
 	}
 
+	@Test
+	void formulaWithoutStoredResultIsEmptyAndKeepsFormulaText() throws Exception {
+		Path file = write(workbook -> {
+			Sheet sheet = workbook.createSheet("공지");
+			set(sheet, 0, 0, "제목");
+			set(sheet, 0, 1, "내용");
+			set(sheet, 0, 2, "건수");
+			Row row = sheet.createRow(1);
+			row.createCell(0).setCellValue("가상 공지");
+			row.createCell(1).setCellValue("본문");
+			row.createCell(2).setCellFormula("1+1");
+		});
+
+		SheetData.Cell cell = reader.read(file, 0, 1).rows().get(0).cell(3);
+
+		assertThat(cell.formula()).isTrue();
+		assertThat(cell.cached()).isFalse();
+		assertThat(cell.text()).as("저장된 결과가 없으면 0으로 읽지 않는다").isEmpty();
+		assertThat(cell.formulaText()).isEqualTo("1+1");
+	}
+
+	@Test
+	void formulaWithStoredResultKeepsValueAndFormulaText() throws Exception {
+		Path file = write(workbook -> {
+			Sheet sheet = workbook.createSheet("공지");
+			set(sheet, 0, 0, "제목");
+			set(sheet, 0, 1, "건수");
+			Row row = sheet.createRow(1);
+			row.createCell(0).setCellValue("가상 공지");
+			row.createCell(1).setCellFormula("1+1");
+			workbook.getCreationHelper().createFormulaEvaluator().evaluateFormulaCell(row.getCell(1));
+		});
+
+		SheetData.Cell cell = reader.read(file, 0, 1).rows().get(0).cell(2);
+
+		assertThat(cell.cached()).isTrue();
+		assertThat(cell.text()).isEqualTo("2");
+		assertThat(cell.type()).isEqualTo("NUMERIC");
+		assertThat(cell.formulaText()).isEqualTo("1+1");
+		assertThat(cell.raw()).as("표시값과 같으면 원래 값을 따로 두지 않는다").isNull();
+	}
+
+	@Test
+	void keepsRawNumberAndDateBesideDisplayText() throws Exception {
+		Path file = write(workbook -> {
+			CreationHelper helper = workbook.getCreationHelper();
+			CellStyle thousands = workbook.createCellStyle();
+			thousands.setDataFormat(helper.createDataFormat().getFormat("#,##0"));
+			CellStyle dateStyle = workbook.createCellStyle();
+			dateStyle.setDataFormat(helper.createDataFormat().getFormat("yyyy\"년\" m\"월\" d\"일\""));
+			Sheet sheet = workbook.createSheet("공지");
+			set(sheet, 0, 0, "금액");
+			set(sheet, 0, 1, "등록일");
+			Row row = sheet.createRow(1);
+			row.createCell(0).setCellValue(1234.5);
+			row.getCell(0).setCellStyle(thousands);
+			row.createCell(1).setCellValue(LocalDate.of(2026, 5, 1));
+			row.getCell(1).setCellStyle(dateStyle);
+		});
+
+		SheetData.Row row = reader.read(file, 0, 1).rows().get(0);
+
+		assertThat(row.cell(1).text()).isEqualTo("1,235");
+		assertThat(row.cell(1).raw()).isEqualTo("1234.5");
+		assertThat(row.cell(2).raw()).isEqualTo("2026-05-01T00:00");
+	}
+
+	@Test
+	void headerCellsSkipFormulasWithoutStoredResult() throws Exception {
+		Path file = write(workbook -> {
+			Sheet sheet = workbook.createSheet("공지");
+			set(sheet, 0, 0, "제목");
+			sheet.getRow(0).createCell(1).setCellFormula("\"내\"&\"용\"");
+			set(sheet, 1, 0, "가상 공지");
+		});
+
+		SheetData data = reader.read(file, 0, 1);
+
+		assertThat(data.headerCells()).extracting(SheetData.Cell::column).containsExactly(1);
+	}
+
+	@Test
+	void marksHiddenRowsAndColumns() throws Exception {
+		Path file = write(workbook -> {
+			Sheet sheet = workbook.createSheet("공지");
+			set(sheet, 0, 0, "제목");
+			set(sheet, 0, 1, "내용");
+			set(sheet, 0, 2, "메모");
+			set(sheet, 1, 0, "가상 공지 1");
+			set(sheet, 2, 0, "가상 공지 2");
+			set(sheet, 2, 2, "숨긴 값");
+			sheet.getRow(2).setZeroHeight(true);
+			sheet.setColumnHidden(2, true);
+		});
+
+		SheetData data = reader.read(file, 0, 1);
+
+		assertThat(data.rows()).extracting(SheetData.Row::hidden).containsExactly(false, true);
+		assertThat(data.hiddenColumns()).containsExactly(3);
+		assertThat(data.rows().get(1).cell(3).text()).as("숨김이어도 값은 읽는다").isEqualTo("숨긴 값");
+	}
+
 	// ------------------------------------------------------------------ 도우미
 
 	private interface Content {

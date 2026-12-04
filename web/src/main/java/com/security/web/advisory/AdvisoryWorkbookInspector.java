@@ -20,6 +20,7 @@ import org.apache.poi.ss.usermodel.CellType;
 import org.apache.poi.ss.usermodel.DataFormatter;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.xssf.usermodel.XSSFCell;
 import org.apache.poi.xssf.usermodel.XSSFRelation;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.slf4j.Logger;
@@ -58,6 +59,10 @@ public class AdvisoryWorkbookInspector {
 	static final int MAX_HEADER_TEXT = 40;
 
 	private static final Logger log = LoggerFactory.getLogger(AdvisoryWorkbookInspector.class);
+	static final String EXTERNAL_LINK_CONTENT_TYPE =
+			"application/vnd.openxmlformats-officedocument.spreadsheetml.externalLink+xml";
+	static final String CONNECTIONS_CONTENT_TYPE =
+			"application/vnd.openxmlformats-officedocument.spreadsheetml.connections+xml";
 
 	/**
 	 * @param file 서버가 받은 임시 파일
@@ -80,7 +85,8 @@ public class AdvisoryWorkbookInspector {
 			// 통합 문서는 닫지 않고 아래 finally의 revert로 패키지를 닫는다(읽기 전용, 저장하지 않음).
 			@SuppressWarnings("resource")
 			XSSFWorkbook workbook = new XSSFWorkbook(pkg);
-			return summarize(workbook);
+			WorkbookSummary summary = summarize(workbook);
+			return new WorkbookSummary(summary.sheets(), workbookWarnings(pkg));
 		} catch (IOException | POIXMLException e) {
 			// 압축 폭탄 한도 초과도 IOException으로 온다. 원인은 서버 로그에만 남긴다.
 			log.info("Workbook could not be read: {}", e.getClass().getSimpleName());
@@ -129,6 +135,22 @@ public class AdvisoryWorkbookInspector {
 		if (pkg.getPartsByContentType(XSSFRelation.WORKBOOK.getContentType()).isEmpty()) {
 			throw new WorkbookRejectedException(Reason.NOT_XLSX);
 		}
+	}
+
+	/**
+	 * 통합 문서 경고. 외부 링크(다른 통합 문서 참조)·외부 데이터 연결 파트가 있으면 {@link WorkbookSummary#EXTERNAL_LINKS}.
+	 * 거부하지 않는다: 수식을 계산하지 않고 연결을 열지 않으므로 외부에 접속하지 않으며, 값은 파일에 저장된 결과를 쓴다.
+	 */
+	static List<String> workbookWarnings(OPCPackage pkg) {
+		try {
+			if (!pkg.getPartsByContentType(EXTERNAL_LINK_CONTENT_TYPE).isEmpty()
+					|| !pkg.getPartsByContentType(CONNECTIONS_CONTENT_TYPE).isEmpty()) {
+				return List.of(WorkbookSummary.EXTERNAL_LINKS);
+			}
+		} catch (RuntimeException e) {
+			log.info("Workbook parts could not be listed: {}", e.getClass().getSimpleName());
+		}
+		return List.of();
 	}
 
 	private static WorkbookSummary summarize(XSSFWorkbook workbook) throws WorkbookRejectedException {
@@ -219,11 +241,29 @@ public class AdvisoryWorkbookInspector {
 
 	/** 화면 표시값(수식은 저장된 결과). 빈 셀·공백만 있는 셀은 빈 문자열. */
 	static String cellText(Cell cell, DataFormatter formatter) {
-		if (cell.getCellType() == CellType.BLANK) {
+		if (cell.getCellType() == CellType.BLANK || !hasCachedValue(cell)) {
 			return "";
 		}
 		String text = formatter.formatCellValue(cell);
 		return text == null ? "" : text.strip();
+	}
+
+	/**
+	 * 수식 셀에 저장된 결과가 있는지. 저장된 결과가 없는 수식(다른 프로그램이 만든 파일 등)은 POI가 0으로 읽으므로
+	 * 값 없음으로 본다(수식은 계산하지 않는다). 수식이 아니면 true.
+	 */
+	static boolean hasCachedValue(Cell cell) {
+		if (cell.getCellType() != CellType.FORMULA) {
+			return true;
+		}
+		if (cell instanceof XSSFCell xssf) {
+			try {
+				return xssf.getCTCell().isSetV();
+			} catch (RuntimeException e) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	private static String truncate(String text) {

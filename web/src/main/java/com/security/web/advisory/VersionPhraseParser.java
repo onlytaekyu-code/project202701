@@ -19,7 +19,7 @@ import com.security.web.advisory.ExtractionModels.VersionCondition;
  * <li>{@code A 미만}, {@code A 이하}, {@code A 이상}, {@code A 이상 B 미만/이하}, {@code A ~ B}(양끝 포함),
  * {@code A 모든 버전}(A 계열 전체)은 그대로 조건으로 만든다.</li>
  * <li>버전만 적힌 경우: 해결 버전이 그 버전 계열이면 "그 계열 중 해결 버전 미만"(확인 필요), 아니면 정확히 그 버전.</li>
- * <li>"미만"·"이하"를 쉼표로 나열하면 상한 앞 두 자리를 계열로 하는 계열별 조건으로 나눈다(계열 추정).</li>
+ * <li>"미만"·"이하"를 쉼표 또는 공백 있는 슬래시({@code " / "})로 나열하면 상한 앞 두 자리를 계열로 하는 계열별 조건으로 나눈다(계열 추정).</li>
  * <li>첫 자리 x(자리표시), 숫자 점 형식이 아닌 제조사 고유 표기, 해석할 수 없는 문구는 원문만 남긴다.</li>
  * </ul>
  * 버전 값은 숫자 점 형식({@code 1.2.3})만 조건으로 만든다. 앞의 {@code v}는 떼고, 그 밖의 접두어·접미어가 있으면
@@ -44,6 +44,8 @@ final class VersionPhraseParser {
 	private static final Pattern TOKEN_SPLIT = Pattern.compile("[\\s,()]+");
 	private static final Pattern FIXED = Pattern.compile("^" + V + "(?:\\s*(?:이상|버전|부터))?$");
 	private static final Pattern HAS_DIGIT = Pattern.compile("\\d");
+	/** 나열 구분: 쉼표, 공백 있는 슬래시("1.2 미만 / 2.3 미만"). 붙은 슬래시("N/A")는 나누지 않는다. */
+	private static final Pattern LIST_SEPARATOR = Pattern.compile(",|\\s+/\\s+");
 
 	private VersionPhraseParser() {
 	}
@@ -135,7 +137,7 @@ final class VersionPhraseParser {
 
 	private static List<String> splitList(String text) {
 		List<String> parts = new ArrayList<>();
-		for (String part : text.split(",")) {
+		for (String part : LIST_SEPARATOR.split(text)) {
 			String value = part.strip();
 			if (!value.isEmpty()) {
 				parts.add(value);

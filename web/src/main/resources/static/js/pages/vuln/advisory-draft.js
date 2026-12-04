@@ -1,13 +1,16 @@
 /*
  * sub01 SCR-04 편집·비교 탭과 재수신 연결(DEV-02-02·03, D-047, D-049, D-052). advisory-review.js가 만든다.
  * - 조회: GET /api/v1/advisory-revisions/{id}/draft (상태, 편집본, 표준 제품 이름, 이름 일치, 상충, 재수신 연결 행, 이전 승인판)
- * - 편집 시작 POST .../draft, 임시 저장 PUT .../draft, 검토 요청 .../submit,
+ * - 편집 시작 POST .../draft, 작업 내용 보관 PUT .../draft, 검토 완료 저장(검토 요청) .../submit,
  *   추가자료 필요 .../defer, 다시 열기 .../reopen, 재수신 연결 .../link·unlink,
  *   제품 등록 요청 .../product-requests(등록할 표준 제품 정보 포함, D-062)
  * - 관리자 승인·반려는 관리 > 요청 목록(vuln-requests.js)에서 한다(D-061). 이 탭은 위치만 안내한다.
  * - 모든 상태 변경은 expectedRowVersion을 보낸다. 409면 최신 상태를 다시 읽는다.
  * - 서버 오류 경로(products[0].conditions[1].upper 등)는 data-path가 같은 입력란에 표시하고 오류 요약에 모은다.
  * - 서버 값은 textContent로만 넣는다(dom.js el/setText). 화면은 판정하지 않는다. 승인 조건 검사는 서버가 한다.
+ * - 판정(D-067, D-068): 서버가 준 flags를 "이 건에서 확인할 것"으로 보이고 해당 입력란으로 이동시킨다. 입력 필요·확인하지 않은
+ *   확인 필요가 남으면 [검토 완료 저장]을 끈다(고친 뒤 보관하지 않은 편집이 있으면 켜 두고, 서버가 다시 검사한다).
+ *   [확인함]은 편집본 acks에 넣고 보관할 때 서버가 반영한다. 판정은 저장한 편집본 기준이다.
  */
 
 import { apiFetch, contextPath } from "../../core/api.js";
@@ -123,6 +126,11 @@ function describePath(path) {
 	return parts.join(" ");
 }
 
+/** 오류 문구 앞에 행 위치를 붙인다("영향 제품 2행 표준 제품: ..."). 행 위치가 없는 오류는 문구만 돌려준다. */
+export function describeLocated(path, message) {
+	return path && path.includes("[") ? `${describePath(path)}: ${message}` : message;
+}
+
 /** "products[2].conditions[0].upper" -> ["products", 2, "conditions", 0, "upper"] */
 function parsePath(path) {
 	const keys = [];
@@ -194,6 +202,11 @@ export function createDraftEditor(options) {
 	const reasonDialog = document.getElementById("reason-dialog");
 	const requestDialog = document.getElementById("request-dialog");
 	const linkDialog = document.getElementById("link-dialog");
+	const flagsBox = document.getElementById("draft-flags");
+	const flagsTitle = document.getElementById("draft-flags-title");
+	const flagsList = flagsBox.querySelector(".flag-list");
+	const flagsStale = document.getElementById("draft-flags-stale");
+	const saveHint = document.getElementById("draft-save-hint");
 
 	let detail = null;
 	let view = null;
@@ -299,8 +312,122 @@ export function createDraftEditor(options) {
 			renderProducts();
 			applyEditable();
 		}
+		renderFlags();
 		renderCompare();
 	}
+
+	// ------------------------------------------------------------ 판정(D-067)
+
+	const SEVERITY = {
+		BLOCKER: { label: "입력 필요", badge: "badge--danger" },
+		WARNING: { label: "확인 필요", badge: "badge--warning" },
+		INFO: { label: "참고", badge: "badge--info" },
+	};
+
+	/** 서버 판정 목록. 진행 중인 판이 아니거나 편집본이 없으면 숨긴다. */
+	function renderFlags() {
+		clear(flagsList);
+		for (const node of form.querySelectorAll(".is-flagged")) {
+			node.classList.remove("is-flagged");
+		}
+		const flags = view && view.content && !view.state.linkedAdvisoryId ? view.flags : null;
+		if (!flags) {
+			flagsBox.hidden = true;
+			renderSaveHint();
+			return;
+		}
+		const summary = view.summary || { blockers: 0, warnings: 0, infos: 0 };
+		const open = summary.blockers + summary.warnings;
+		flagsTitle.textContent = flags.length === 0
+			? "문제가 없습니다. 내용을 원문과 대조한 뒤 저장하세요."
+			: open > 0
+				? `이 건에서 확인할 것 ${flags.length}개 (해결해야 저장할 수 있는 것 ${open}개)`
+				: `이 건에서 확인할 것 ${flags.length}개 (모두 참고)`;
+		flagsBox.classList.toggle("flag-panel--blocked", open > 0);
+		for (const flag of flags) {
+			const severity = SEVERITY[flag.severity] || SEVERITY.INFO;
+			const text = (flag.path && flagPrefix(flag.path)) + flag.message;
+			const target = flag.path ? form.querySelector(`[data-path="${CSS.escape(flag.path)}"]`) : null;
+			if (target && flag.severity !== "INFO" && !flag.acknowledged) {
+				target.classList.add("is-flagged");
+			}
+			const item = el("li", {},
+				el("span", { className: "badge " + severity.badge }, severity.label),
+				target ? el("button", { type: "button", className: "link-button", "data-focus": flag.path }, text) : el("span", {}, text));
+			if (flag.ackable) {
+				const acked = Boolean(content && content.acks && content.acks.includes(flag.code));
+				item.append(el("label", { className: "checkbox-field" },
+					el("input", { type: "checkbox", "data-ack": flag.code, checked: acked, disabled: !editable }), " 확인함"));
+			}
+			flagsList.append(item);
+		}
+		flagsStale.hidden = !dirty;
+		flagsBox.hidden = false;
+		renderSaveHint();
+	}
+
+	/** 화면 판정 문구 앞에 붙일 위치(입력란이 없는 위치는 붙이지 않는다). */
+	function flagPrefix(path) {
+		return path === "receipt" || path === "products" || path === "conflicts" || path === "cves" ? "" : describePath(path) + ": ";
+	}
+
+	/** [검토 완료 저장] 상태와 이유. 서버 판정(저장한 편집본 기준)으로 정하고, 보관하지 않은 편집이 있으면 서버가 다시 검사한다. */
+	function renderSaveHint() {
+		const button = actions.querySelector("[data-save='submit']");
+		if (!button || !view || !view.summary) {
+			saveHint.hidden = true;
+			return;
+		}
+		const summary = view.summary;
+		let message;
+		let kind = "save-hint--blocked";
+		let blocked = false;
+		if (dirty) {
+			message = "보관하지 않은 편집이 있습니다. [검토 완료 저장]을 누르면 보관한 뒤 서버가 다시 검사합니다.";
+			kind = "";
+		} else if (summary.blockers > 0) {
+			const todo = summary.warnings > 0
+				? `입력 필요 ${summary.blockers}개를 고치고, 확인 필요 ${summary.warnings}개를 확인해야`
+				: `입력 필요 ${summary.blockers}개를 고쳐야`;
+			message = `${todo} 저장할 수 있습니다. 지금 해결할 수 없으면 보류하세요.`;
+			blocked = true;
+		} else if (summary.warnings > 0) {
+			message = `확인 필요 ${summary.warnings}개를 확인해야 저장할 수 있습니다(조건은 [확인], 그 밖은 [확인함]).`;
+			blocked = true;
+		} else if (!reviewNote.value.trim()) {
+			message = "근거·검토 의견을 적으면 저장할 수 있습니다.";
+			kind = "";
+		} else {
+			message = "저장하면 관리자 승인 대기로 넘어가고, 승인되면 취약점 목록에 반영됩니다.";
+			kind = "save-hint--ready";
+		}
+		button.disabled = blocked;
+		saveHint.className = "save-hint " + kind;
+		saveHint.textContent = message;
+		saveHint.hidden = false;
+	}
+
+	flagsBox.addEventListener("click", (event) => {
+		const path = event.target.closest("[data-focus]")?.getAttribute("data-focus");
+		if (path) {
+			focusPath(form.querySelector(`[data-path="${CSS.escape(path)}"]`));
+		}
+	});
+	flagsBox.addEventListener("change", (event) => {
+		const box = event.target.closest("input[data-ack]");
+		if (!box || !content || !editable) {
+			return;
+		}
+		const code = box.getAttribute("data-ack");
+		const acks = new Set(content.acks || []);
+		if (box.checked) {
+			acks.add(code);
+		} else {
+			acks.delete(code);
+		}
+		content.acks = [...acks];
+		markDirty();
+	});
 
 	function renderStatus(state) {
 		clear(statusList);
@@ -466,7 +593,7 @@ export function createDraftEditor(options) {
 		const config = el("input", { type: "checkbox", id: `draft-${index}-config`, "data-path": `${path}.configCheckRequired` });
 		config.checked = Boolean(product.configCheckRequired);
 		box.append(el("div", { className: "checkbox-field" }, config,
-			el("label", { for: `draft-${index}-config` }, "설정 확인 필요(버전으로 판단할 수 없음)")));
+			el("label", { for: `draft-${index}-config` }, "설정 확인 필요(버전으로 판단할 수 없음·원문에 버전 없음)")));
 
 		const cveGroup = el("fieldset", { className: "draft-cves", "data-path": `${path}.cveIds`, tabindex: "-1" },
 			el("legend", { className: "form-label" }, "적용 CVE"));
@@ -652,6 +779,8 @@ export function createDraftEditor(options) {
 
 	function markDirty() {
 		dirty = true;
+		flagsStale.hidden = flagsBox.hidden;
+		renderSaveHint();
 	}
 
 	function rerender() {
@@ -788,11 +917,25 @@ export function createDraftEditor(options) {
 	errorBox.addEventListener("click", (event) => {
 		const path = event.target.closest("[data-focus]")?.getAttribute("data-focus");
 		if (path) {
-			const target = document.querySelector(`#panel-edit [data-path="${CSS.escape(path)}"]`);
-			target?.scrollIntoView({ block: "center" });
-			target?.focus();
+			focusPath(document.querySelector(`#panel-edit [data-path="${CSS.escape(path)}"]`));
 		}
 	});
+
+	/**
+	 * 판정·오류 항목을 누르면 해당 입력란으로 이동한다. 표준 제품 칸은 표시 영역 대신 바로 고를 수 있는
+	 * 이름 맞는 후보 버튼이나 검색 입력란에 초점을 둔다(편집할 수 있을 때).
+	 */
+	function focusPath(target) {
+		if (!target) {
+			return;
+		}
+		target.scrollIntoView({ block: "center" });
+		const picker = target.classList.contains("picker__current") ? target.closest(".picker") : null;
+		const inner = picker
+			? [...picker.querySelectorAll("button[data-draft='pick'], input[data-search]")].find((node) => node.offsetParent !== null && !node.disabled)
+			: null;
+		(inner || target).focus();
+	}
 
 	/** 공통 실패 처리. 400은 입력 오류, 409는 최신 상태 다시 읽기. */
 	function handleError(error, title) {
@@ -857,7 +1000,7 @@ export function createDraftEditor(options) {
 				view.draftUpdatedAt = data.draftUpdatedAt;
 				view.draftUpdatedBy = data.draftUpdatedBy;
 			} else {
-				toast("임시 저장했습니다.");
+				toast("작업 내용을 보관했습니다. 판정을 다시 계산했습니다.");
 				render(data);
 			}
 			onView(data.state);
@@ -879,10 +1022,36 @@ export function createDraftEditor(options) {
 		}
 		try {
 			await apiFetch(revisionPath("submit"), { method: "POST", body: { expectedRowVersion: rowVersion } });
-			toast("검토를 요청했습니다.");
+			toast("검토 완료로 저장했습니다. 관리자가 승인하면 취약점 목록에 반영됩니다.");
 			onChanged();
 		} catch (error) {
-			handleError(error, "검토 요청 조건을 채워 주세요.");
+			handleError(error, "아직 저장할 수 없습니다. 아래 문제를 해결해 주세요.");
+			if (dirty === false) {
+				// 보관은 됐으므로 판정을 최신으로 다시 그린다(오류 요약은 남긴다).
+				refreshFlags();
+			}
+		}
+	}
+
+	/** 오류 요약은 그대로 두고 판정 목록만 최신으로 다시 읽는다. */
+	async function refreshFlags() {
+		try {
+			const data = await apiFetch(revisionPath("draft"));
+			if (view && data.state.revisionId === view.state.revisionId && !dirty) {
+				view.flags = data.flags;
+				view.summary = data.summary;
+				view.state = data.state;
+				renderFlags();
+			}
+		} catch {
+			// 판정을 다시 읽지 못하면 오류 요약을 기준으로 저장 버튼을 꺼 둔다(서버도 다시 거부한다).
+			const button = actions.querySelector("[data-save='submit']");
+			if (button && !dirty) {
+				button.disabled = true;
+				saveHint.className = "save-hint save-hint--blocked";
+				saveHint.textContent = "판정을 다시 불러오지 못했습니다. 오류 요약의 문제를 고친 뒤 보관하세요.";
+				saveHint.hidden = false;
+			}
 		}
 	}
 
@@ -944,8 +1113,8 @@ export function createDraftEditor(options) {
 
 	function renderActions(state) {
 		clear(actions);
-		const add = (label, kind, handler) => {
-			const button = el("button", { type: "button", className: `button button--${kind}` }, label);
+		const add = (label, kind, handler, key = null) => {
+			const button = el("button", { type: "button", className: `button button--${kind}`, "data-save": key }, label);
 			button.addEventListener("click", () => withBusyButton(button, handler));
 			actions.append(button);
 		};
@@ -958,11 +1127,11 @@ export function createDraftEditor(options) {
 				add("편집 시작", "primary", createDraft);
 			}
 		} else if (state.status === "DRAFT") {
-			add("임시 저장", "secondary", () => save());
-			add("검토 요청", "primary", submit);
+			add("작업 내용 보관", "secondary", () => save());
+			add("검토 완료 저장", "primary", submit, "submit");
 		}
 		if (state.status === "DRAFT" || state.status === "REVIEW_REQUIRED") {
-			add("추가자료 필요", "secondary", () => decide("defer", {
+			add("보류(추가자료 필요)", "secondary", () => decide("defer", {
 				title: "추가자료 필요",
 				description: "원문만으로 판단할 수 없어 보류합니다. 필요한 자료나 확인할 내용을 적어 주세요. 다시 열면 초안으로 돌아갑니다.",
 				okLabel: "추가자료 필요로 표시",

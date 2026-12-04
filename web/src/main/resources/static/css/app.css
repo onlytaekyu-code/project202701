@@ -454,6 +454,28 @@ a.app-nav__link:hover {
 	color: var(--color-muted);
 	font-size: var(--font-size-small);
 }
+
+/* 파일 끌어다 놓기 영역(SCR-02). 파일 선택 입력은 그대로 두고 둘레에 놓을 곳을 표시한다. */
+.dropzone {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding: var(--space-1);
+	border: 1px dashed var(--color-border);
+	border-radius: var(--radius);
+	background: var(--color-canvas);
+}
+
+.dropzone--active {
+	border-color: var(--color-primary);
+	background: var(--color-selected);
+}
+
+.dropzone__text {
+	margin: 0;
+	color: var(--color-muted);
+	font-size: var(--font-size-small);
+}
 
 .form-actions {
 	display: flex;
@@ -1387,4 +1409,84 @@ span[aria-invalid="true"] {
 
 .cell-stack > * + * {
 	margin-top: 2px;
+}
+
+/* 추출 검토 판정·일괄 처리(D-067) */
+.col-check {
+	width: 36px;
+	text-align: center;
+}
+
+.bulk-bar {
+	flex-wrap: wrap;
+	gap: 8px 16px;
+	margin-bottom: 8px;
+}
+
+.bulk-bar__actions .input {
+	width: min(360px, 100%);
+}
+
+.bulk-bar__summary {
+	margin: 0 0 8px;
+	color: var(--color-muted);
+	font-size: 0.875rem;
+}
+
+.flag-panel {
+	border: 1px solid var(--color-border);
+	border-radius: var(--radius);
+	padding: 10px 12px;
+	margin-bottom: 12px;
+}
+
+.flag-panel--blocked {
+	border-color: var(--color-danger-border);
+}
+
+.flag-panel__title {
+	margin: 0 0 6px;
+	font-weight: 600;
+}
+
+.flag-list {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: grid;
+	gap: 6px;
+}
+
+.flag-list li {
+	display: flex;
+	gap: 8px;
+	align-items: flex-start;
+}
+
+.flag-list .link-button {
+	text-align: left;
+	flex: 1;
+}
+
+.flag-list .checkbox-field {
+	flex: none;
+	white-space: nowrap;
+}
+
+.save-hint {
+	margin: 0 0 8px;
+	font-size: var(--font-size-small);
+}
+
+.save-hint--blocked {
+	color: var(--color-danger);
+}
+
+.save-hint--ready {
+	color: var(--color-primary);
+}
+
+.is-flagged {
+	outline: 2px solid var(--color-danger-border);
+	outline-offset: 1px;
 }

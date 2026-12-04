@@ -40,6 +40,7 @@
 					<dt>업로드</dt>
 					<dd id="file-uploaded"></dd>
 				</dl>
+				<div id="file-warnings" class="alert alert--warning" role="status" hidden></div>
 			</section>
 
 			<form id="header-form" class="card" novalidate aria-labelledby="header-title" hidden>
@@ -67,6 +68,7 @@
 			<form id="mapping-form" class="card" novalidate aria-labelledby="mapping-title" hidden>
 				<h2 id="mapping-title" class="card__title">필드 매핑</h2>
 				<p id="mapping-source" class="form-hint"></p>
+				<div id="mapping-warnings" class="alert alert--warning" role="status" hidden></div>
 				<div class="error-summary" hidden></div>
 				<p class="form-hint">원본 열마다 표준 필드를 고릅니다. 제목·내용은 필수이고, 한 열은 한 필드에만 쓸 수 있습니다. 매핑하지 않은 열도 원본으로 보존됩니다.</p>
 				<div class="table-wrap table-wrap--auto">
@@ -137,6 +139,7 @@
 				<h2 id="commit-title" class="card__title">적재 결과</h2>
 				<div id="commit-notice" class="alert alert--info" role="status"></div>
 				<dl class="info-list" id="commit-counts"></dl>
+				<div id="commit-actions" class="form-actions"></div>
 			</section>
 		</div>
 

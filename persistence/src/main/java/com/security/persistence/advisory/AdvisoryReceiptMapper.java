@@ -37,4 +37,7 @@ public interface AdvisoryReceiptMapper {
 	List<AdvisoryReceiptRow> selectReceipts(@Param("batchId") UUID batchId, @Param("status") String status,
 			@Param("warningOnly") boolean warningOnly, @Param("limit") int limit, @Param("offset") long offset);
 
+	/** 수신 행 1건 전체(표준 필드 원문, 원본 셀). 업로드와 맞지 않으면 null. */
+	AdvisoryReceiptDetailRow selectReceipt(@Param("batchId") UUID batchId, @Param("receiptId") UUID receiptId);
+
 }

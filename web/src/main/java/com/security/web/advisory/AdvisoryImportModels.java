@@ -36,7 +36,8 @@ public final class AdvisoryImportModels {
 			UUID duplicateOf,
 			String note,
 			OffsetDateTime createdAt,
-			String createdBy) {
+			String createdBy,
+			String failureReason) {
 	}
 
 	/**
@@ -46,13 +47,15 @@ public final class AdvisoryImportModels {
 	 * @param duplicateOf DUPLICATE일 때 원래 업로드. 아니면 null
 	 * @param sheets      분석 결과(새 업로드일 때). DUPLICATE면 빈 목록
 	 * @param replayed    같은 요청 키의 재요청이라 이전 결과를 돌려준 경우 true
+	 * @param warnings    통합 문서 경고 코드(예: EXTERNAL_LINKS). 없으면 빈 목록
 	 */
 	public record UploadResult(UploadBatchView batch, UploadBatchView duplicateOf, List<SheetSummary> sheets,
-			boolean replayed) {
+			boolean replayed, List<String> warnings) {
 	}
 
-	/** 업로드 상세(분석 결과 포함). */
-	public record UploadDetail(UploadBatchView batch, UploadBatchView duplicateOf, List<SheetSummary> sheets) {
+	/** 업로드 상세(분석 결과·통합 문서 경고 포함). */
+	public record UploadDetail(UploadBatchView batch, UploadBatchView duplicateOf, List<SheetSummary> sheets,
+			List<String> warnings) {
 	}
 
 }

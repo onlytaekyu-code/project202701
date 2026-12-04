@@ -17,8 +17,15 @@ import com.security.web.advisory.ExtractionModels.EntryForm;
  * <ul>
  * <li>표: 머리글 줄에 제품·영향 버전 칸이 있고 슬래시({@code " / "}) 또는 탭으로 나뉜 형식. 머리글 아래 줄을 같은 구분자로 읽는다.
  * 칸 수가 머리글보다 많으면 제품 칸 안의 슬래시로 보고 제품 칸에 합친다("CE / EE").</li>
- * <li>항목 : 값: "제품명 : …", "영향받는 버전 : …" 줄. 영향 제품 절(□ 영향…받는…)이 있으면 그 절 안에서만 읽는다.</li>
+ * <li>항목 : 값: "제품명 : …", "영향받는 버전 : …" 줄. 영향 제품 절(□ 영향…받는…)이 있으면 그 절 안에서만 읽는다.
+ * 다음 형식도 항목 : 값으로 바꿔 읽는다(2026.12-2):
+ * <ul>
+ * <li>항목 이름만 있는 줄 다음 줄(들)에 값: "o 제품명" / "  - 값". 값이 여러 줄이면 쉼표로 잇는다.</li>
+ * <li>한 줄에 여러 항목: "- 취약점 : … / - 제품명 : … / - 영향받는 버전 : …"(모든 조각이 알려진 항목일 때만).</li>
+ * <li>제품 칸 없는 버전 표: "제품명 : …" 다음 "영향받는 버전 / 해결 버전" 머리글과 값 줄. 제품은 앞 항목에서 이어받는다.</li>
+ * </ul></li>
  * </ul>
+ * 줄 앞뒤의 특수 공백(줄바꿈 없는 공백, 전각 공백)은 공백으로, 폭 없는 공백은 지운 뒤 읽는다.</li>
  * 공지 원문 형식이 정해져 있지 않으므로 찾지 못한 줄은 담당자가 원문을 보고 입력한다(누락은 후보가 없다는 뜻이지 영향 없음이 아니다).
  */
 final class AffectedSectionParser {
@@ -48,19 +55,30 @@ final class AffectedSectionParser {
 			Map.entry("해결방안", Column.FIXED),
 			Map.entry("패치버전", Column.FIXED));
 
+	/** 제품 칸 없는 버전 표의 칸을 항목 : 값 줄로 바꿀 때 쓰는 이름. */
+	private static final Map<Column, String> COLUMN_LABELS = Map.of(Column.CVE, "취약점", Column.AFFECTED, "영향받는 버전",
+			Column.FIXED, "해결 버전");
+
 	/** 항목 : 값 줄에서만 쓰는 추가 이름("버전 : 1.0 ~ 2.0"은 영향 제품 절 안에서만 영향 버전으로 본다). */
 	private static final Map<String, Column> KEY_VALUE_EXTRA = Map.of("버전", Column.AFFECTED);
 
 	private static final Pattern SECTION = Pattern.compile("^\\s*□\\s*영향\\s*(?:을)?\\s*받는.*$");
 	private static final Pattern SECTION_ANY = Pattern.compile("^\\s*□.*$");
-	private static final Pattern KEY_VALUE = Pattern.compile("^\\s*[-o·*ㅇ]?\\s*([가-힣A-Za-z ]{2,15}?)\\s*[:：]\\s*(.+)$");
+	private static final Pattern KEY_VALUE = Pattern.compile("^\\s*[-o·*ㅇ○•▶]?\\s*([가-힣A-Za-z ]{2,15}?)\\s*[:：]\\s*(.+)$");
+	/** 항목 이름만 있는 줄("o 제품명", "ㅇ 영향받는 버전 :"). 값은 다음 줄에 있다. */
+	private static final Pattern LONE_LABEL = Pattern.compile("^\\s*(?:[-o·*ㅇ○•▶]\\s*)?([가-힣A-Za-z ]{2,15})\\s*[:：]?\\s*$");
+	/** 줄 앞 글머리("- ", "o ", "· ") */
+	private static final Pattern LEADING_BULLET = Pattern.compile("^\\s*[-o·*ㅇ○•▶]\\s+");
+	/** 줄바꿈 없는 공백·전각 공백 등(Java \\s가 공백으로 보지 않는 문자) */
+	private static final Pattern ODD_SPACE = Pattern.compile("[\\u00A0\\u2007\\u202F\\u3000]");
+	private static final Pattern ZERO_WIDTH = Pattern.compile("[\\u200B\\u200C\\u200D\\uFEFF]");
 	/** 머리글이 " / "(앞뒤 공백)로 나뉘면 값 줄도 공백 있는 슬래시로만 나눈다("N/A", "TCP/IP"는 한 칸). */
 	private static final Pattern SPACED_SLASH = Pattern.compile("\\s+/\\s+");
 	private static final Pattern SLASH = Pattern.compile("\\s*/\\s*");
 	/** 슬래시 표의 값 줄 안에서 탭으로 나뉜 칸("영향 버전<탭>해결 버전")도 칸으로 본다. */
 	private static final Pattern SPACED_SLASH_OR_TAB = Pattern.compile("\\s+/\\s+|\\t+");
 	private static final Pattern SLASH_OR_TAB = Pattern.compile("\\s*/\\s*|\\t+");
-	private static final Pattern BULLET = Pattern.compile("^[o·*ㅇ\\-]\\s+");
+	private static final Pattern BULLET = Pattern.compile("^[o·*ㅇ○•▶\\-]\\s+");
 	private static final Pattern TAB = Pattern.compile("\\t+");
 	/** "3.9 이상 5.10 미만 / 해결 버전 : 5.10 이상"처럼 한 줄에 해결 버전이 붙은 값 */
 	private static final Pattern INLINE_FIXED = Pattern.compile("^(.*?)\\s*/\\s*해결\\s*버전\\s*[:：]\\s*(.+)$");
@@ -82,6 +100,9 @@ final class AffectedSectionParser {
 			return new Parsed(false, null, List.of(), false);
 		}
 		String[] lines = content.split("\\r?\\n", -1);
+		for (int i = 0; i < lines.length; i++) {
+			lines[i] = cleanSpaces(lines[i]);
+		}
 		int[] section = findSection(lines);
 		List<AffectedEntry> entries = new ArrayList<>();
 		boolean truncated = readTables(lines, entries);
@@ -161,6 +182,19 @@ final class AffectedSectionParser {
 	}
 
 	private static Header header(String line) {
+		Header header = anyHeader(line);
+		return header != null && header.columns().contains(Column.PRODUCT) && header.columns().contains(Column.AFFECTED)
+				? header : null;
+	}
+
+	/** 제품 칸 없이 영향 버전 칸이 있는 머리글("영향받는 버전 / 해결 버전"). 제품은 앞 항목 : 값에서 이어받는다. */
+	private static Header versionHeader(String line) {
+		Header header = anyHeader(line);
+		return header != null && !header.columns().contains(Column.PRODUCT) && header.columns().contains(Column.AFFECTED)
+				? header : null;
+	}
+
+	private static Header anyHeader(String line) {
 		Pattern separator;
 		if (line.indexOf('\t') >= 0) {
 			separator = TAB;
@@ -179,7 +213,7 @@ final class AffectedSectionParser {
 		for (String cell : cells) {
 			columns.add(HEADER_KEYS.get(key(cell)));
 		}
-		return columns.contains(Column.PRODUCT) && columns.contains(Column.AFFECTED) ? new Header(columns, separator) : null;
+		return new Header(columns, separator);
 	}
 
 	private static AffectedEntry tableEntry(Header header, List<String> rawCells, int lineNo, String evidence) {
@@ -215,21 +249,138 @@ final class AffectedSectionParser {
 
 	// ------------------------------------------------------------------ 항목 : 값
 
+	/**
+	 * 항목 : 값으로 읽을 줄.
+	 *
+	 * @param no       원문 줄 번호(1부터)
+	 * @param text     "항목 : 값" 형식으로 바꾼 줄
+	 * @param evidence 근거로 보일 원문 줄
+	 */
+	private record Line(int no, String text, String evidence) {
+	}
+
+	/** 항목 이름만 있는 줄·한 줄 여러 항목·제품 칸 없는 버전 표를 "항목 : 값" 줄로 바꾼다. 그 밖의 줄은 그대로 둔다. */
+	private static List<Line> keyValueLines(String[] lines, int from, int to, boolean inSection) {
+		List<Line> out = new ArrayList<>();
+		for (int i = from; i < to; i++) {
+			String line = lines[i];
+			String label = loneLabel(line, inSection);
+			if (label != null) {
+				i = readLabelBlock(lines, i, to, inSection, label, out);
+				continue;
+			}
+			Header versions = versionHeader(line);
+			if (versions != null) {
+				i = readVersionTable(lines, i, to, versions, out);
+				continue;
+			}
+			List<String> segments = split(line, SPACED_SLASH);
+			if (segments.size() >= 2 && segments.stream().allMatch(segment -> knownKeyValue(segment, inSection))) {
+				for (String segment : segments) {
+					out.add(new Line(i + 1, segment, line.strip()));
+				}
+				continue;
+			}
+			out.add(new Line(i + 1, line, line.strip()));
+		}
+		return out;
+	}
+
+	/** "o 제품명" 다음 줄의 값. 첫 값 줄은 글머리가 없어도 되고, 이어지는 값 줄은 글머리가 있어야 한다. @return 마지막으로 읽은 줄 */
+	private static int readLabelBlock(String[] lines, int labelIndex, int to, boolean inSection, String label,
+			List<Line> out) {
+		int i = labelIndex + 1;
+		while (i < to && lines[i].isBlank()) {
+			i++;
+		}
+		List<String> values = new ArrayList<>();
+		int first = i;
+		while (i < to && !lines[i].isBlank() && !boundary(lines[i], inSection)
+				&& (i == first || LEADING_BULLET.matcher(lines[i]).find())) {
+			values.add(LEADING_BULLET.matcher(lines[i]).replaceFirst("").strip());
+			i++;
+		}
+		if (values.isEmpty()) {
+			return labelIndex;
+		}
+		// 값이 여러 줄이면 한 값으로 잇는다(영향 버전은 쉼표 나열로 해석해 조건 여러 개가 된다).
+		StringBuilder evidence = new StringBuilder();
+		for (int k = first; k < i; k++) {
+			evidence.append(k == first ? "" : " ").append(lines[k].strip());
+		}
+		out.add(new Line(first + 1, label + " : " + String.join(", ", values), evidence.toString()));
+		return i - 1;
+	}
+
+	/** 제품 칸 없는 버전 표의 값 줄을 "영향받는 버전 : …", "해결 버전 : …" 줄로 바꾼다. @return 마지막으로 읽은 줄 */
+	private static int readVersionTable(String[] lines, int headerIndex, int to, Header header, List<Line> out) {
+		int i = headerIndex + 1;
+		for (; i < to; i++) {
+			String line = lines[i];
+			if (line.isBlank()) {
+				break;
+			}
+			String trimmed = line.strip();
+			if (trimmed.startsWith("※") || trimmed.startsWith("□") || header(line) != null || versionHeader(line) != null) {
+				break;
+			}
+			List<String> cells = split(line, header.rowSeparator());
+			if (cells.size() < 2 || KEY_VALUE.matcher(line).matches()) {
+				break;
+			}
+			for (Column column : List.of(Column.CVE, Column.AFFECTED, Column.FIXED)) {
+				int index = header.columns().indexOf(column);
+				if (index >= 0 && index < cells.size()) {
+					out.add(new Line(i + 1, COLUMN_LABELS.get(column) + " : " + cells.get(index), trimmed));
+				}
+			}
+		}
+		return i - 1;
+	}
+
+	/** 항목 이름만 있는 줄이면 그 이름, 아니면 null. */
+	private static String loneLabel(String line, boolean inSection) {
+		Matcher matcher = LONE_LABEL.matcher(line);
+		if (!matcher.matches()) {
+			return null;
+		}
+		String name = matcher.group(1).strip();
+		return column(key(name), inSection) == null ? null : name;
+	}
+
+	private static boolean knownKeyValue(String text, boolean inSection) {
+		Matcher matcher = KEY_VALUE.matcher(text);
+		return matcher.matches() && column(key(matcher.group(1)), inSection) != null;
+	}
+
+	/** 값 줄이 끝나는 곳: 절 머리, 참고 표시, 다른 항목 이름·항목 : 값 줄. */
+	private static boolean boundary(String line, boolean inSection) {
+		String trimmed = line.strip();
+		return trimmed.startsWith("□") || trimmed.startsWith("※") || loneLabel(line, inSection) != null
+				|| knownKeyValue(line, inSection);
+	}
+
+	private static Column column(String name, boolean inSection) {
+		Column column = HEADER_KEYS.get(name);
+		return column == null && inSection ? KEY_VALUE_EXTRA.get(name) : column;
+	}
+
+	/** 특수 공백은 공백으로, 폭 없는 공백은 지운다(줄 수는 그대로). */
+	static String cleanSpaces(String line) {
+		return ZERO_WIDTH.matcher(ODD_SPACE.matcher(line).replaceAll(" ")).replaceAll("");
+	}
+
 	private static boolean readKeyValues(String[] lines, int from, int to, boolean inSection,
 			List<AffectedEntry> entries) {
 		Map<Column, String> current = new EnumMap<>(Column.class);
 		int affectedLine = 0;
 		String evidence = null;
-		for (int i = from; i < to; i++) {
-			Matcher matcher = KEY_VALUE.matcher(lines[i]);
+		for (Line line : keyValueLines(lines, from, to, inSection)) {
+			Matcher matcher = KEY_VALUE.matcher(line.text());
 			if (!matcher.matches()) {
 				continue;
 			}
-			String name = key(matcher.group(1));
-			Column column = HEADER_KEYS.get(name);
-			if (column == null && inSection) {
-				column = KEY_VALUE_EXTRA.get(name);
-			}
+			Column column = column(key(matcher.group(1)), inSection);
 			if (column == null) {
 				continue;
 			}
@@ -247,8 +398,8 @@ final class AffectedSectionParser {
 					value = inline.group(1).strip();
 					current.put(Column.FIXED, cell(inline.group(2)));
 				}
-				affectedLine = i + 1;
-				evidence = lines[i].strip();
+				affectedLine = line.no();
+				evidence = line.evidence();
 			}
 			current.put(column, cell(value));
 		}

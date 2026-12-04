@@ -1,5 +1,6 @@
 package com.security.web.api.advisory;
 
+import java.util.List;
 import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
@@ -13,6 +14,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.security.common.api.PageResponse;
+import com.security.web.advisory.AdvisoryBulkService;
 import com.security.web.advisory.AdvisoryReviewModels.BatchExtractResult;
 import com.security.web.advisory.AdvisoryReviewModels.ExtractCommand;
 import com.security.web.advisory.AdvisoryReviewModels.ExtractResult;
@@ -20,6 +22,10 @@ import com.security.web.advisory.AdvisoryReviewModels.ReviewDetail;
 import com.security.web.advisory.AdvisoryReviewModels.ReviewItem;
 import com.security.web.advisory.AdvisoryReviewModels.ReviewQuery;
 import com.security.web.advisory.AdvisoryReviewService;
+import com.security.web.advisory.DraftViews.BulkAction;
+import com.security.web.advisory.DraftViews.BulkCommand;
+import com.security.web.advisory.DraftViews.BulkItem;
+import com.security.web.advisory.DraftViews.BulkResult;
 import com.security.web.security.ActorContext;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -33,7 +39,8 @@ import jakarta.validation.constraints.Size;
  * <li>GET /api/v1/advisory-reviews?reportMonth=&amp;source=&amp;status=&amp;q=&amp;batchId=&amp;page=&amp;size=: 추출 검토 목록</li>
  * <li>GET /api/v1/advisory-reviews/{receiptId}: 원문·공지 판·CVE·영향 제품 후보·같은 공지 후보</li>
  * <li>POST /api/v1/advisory-reviews/{receiptId}/extract: 후보 추출. 새로 등록 201, 이미 등록 200(다시 추출은 rerun과 row_version)</li>
- * <li>POST /api/v1/advisory-imports/{batchId}/extract: 업로드 단위 일괄 추출(아직 등록하지 않은 행만)</li>
+ * <li>POST /api/v1/advisory-imports/{batchId}/extract: 업로드 단위 일괄 추출(아직 등록하지 않은 행만, 자동 편집본 포함)</li>
+ * <li>POST /api/v1/advisory-reviews/bulk: 여러 공지 검토 완료 저장·보류(건별 결과, D-067)</li>
  * </ul>
  * 설계서의 {@code POST /advisories/{id}/extract}는 공지 등록 전 수신 행 기준으로 부르므로 수신 행 ID를 쓴다(D-048).
  */
@@ -42,9 +49,12 @@ import jakarta.validation.constraints.Size;
 public class AdvisoryReviewApiController {
 
 	private final AdvisoryReviewService advisoryReviewService;
+	private final AdvisoryBulkService advisoryBulkService;
 
-	public AdvisoryReviewApiController(AdvisoryReviewService advisoryReviewService) {
+	public AdvisoryReviewApiController(AdvisoryReviewService advisoryReviewService,
+			AdvisoryBulkService advisoryBulkService) {
 		this.advisoryReviewService = advisoryReviewService;
+		this.advisoryBulkService = advisoryBulkService;
 	}
 
 	@GetMapping("/api/v1/advisory-reviews")
@@ -83,6 +93,21 @@ public class AdvisoryReviewApiController {
 	@PostMapping("/api/v1/advisory-imports/{batchId}/extract")
 	public BatchExtractResult extractBatch(@PathVariable("batchId") UUID batchId, HttpServletRequest request) {
 		return advisoryReviewService.extractBatch(batchId, ActorContext.from(request));
+	}
+
+	/**
+	 * @param action SUBMIT(검토 완료 저장) 또는 DEFER(보류)
+	 * @param items  판 ID와 화면이 읽은 row_version(최대 100건, 서비스가 검사)
+	 * @param note   공통 검토 의견 또는 보류 사유
+	 */
+	public record BulkRequest(BulkAction action, @Size(max = 101) List<BulkItem> items, @Size(max = 1500) String note) {
+	}
+
+	/** 건별로 따로 반영한다. 일부가 실패해도 200이며, 건별 결과(results)에 성공·실패와 이유가 있다. */
+	@PostMapping("/api/v1/advisory-reviews/bulk")
+	public BulkResult bulk(@Valid @RequestBody BulkRequest body, HttpServletRequest request) {
+		return advisoryBulkService.apply(new BulkCommand(body.action(), body.items(), body.note()),
+				ActorContext.from(request));
 	}
 
 }

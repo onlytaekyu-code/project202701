@@ -74,7 +74,10 @@ public class ApiExceptionHandler {
 	@ExceptionHandler(BusinessException.class)
 	ResponseEntity<ErrorResponse> handleBusiness(BusinessException ex, HttpServletRequest request) {
 		ErrorCode code = ex.getErrorCode();
-		if (code.httpStatus() >= 500) {
+		if (code == ErrorCode.STORAGE_UNAVAILABLE) {
+			// 설정 상태(저장 위치 없음·사용 불가)라 스택은 남기지 않는다. 파일 입출력 원인은 발생한 곳에서 이미 기록한다.
+			log.warn("Business failure: {}", ex.getMessage());
+		} else if (code.httpStatus() >= 500) {
 			log.error("Business failure: {}", ex.getMessage(), ex);
 		} else {
 			log.info("Business rejection: {}", ex.getMessage());

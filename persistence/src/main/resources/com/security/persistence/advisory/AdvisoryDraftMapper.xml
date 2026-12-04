@@ -14,6 +14,7 @@
 		v.source_input, v.review_note, v.submitted_at, su.login_id AS submitted_by_login, v.decided_at,
 		du.login_id AS decided_by_login, v.decision_note, v.defer_reason, v.linked_advisory_id,
 		la.origin_receipt_id AS linked_origin_receipt_id, v.linked_at, lu.login_id AS linked_by_login, v.candidate_changed,
+		v.affected_section, v.attachment_only, v.truncated,
 		a.origin_receipt_id, orc.status AS origin_receipt_status, orc.source AS origin_source,
 		a.internal_vulnerability_id, iv.identifier AS internal_identifier,
 		(SELECT count(*) FROM app.advisory_revision x WHERE x.linked_advisory_id = a.id) AS linked_count
@@ -137,6 +138,12 @@
 		<foreach collection="fromStatuses" item="s" open="(" separator="," close=")">
 			#{s}
 		</foreach>
+	</update>
+
+	<update id="clearCandidateChanged">
+		UPDATE app.advisory_revision
+		SET candidate_changed = false
+		WHERE id = #{revisionId}
 	</update>
 
 	<update id="markCandidateChanged">

@@ -4,6 +4,9 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 
+import com.security.common.error.FieldErrorItem;
+import com.security.web.advisory.DraftFlags.DraftFlag;
+import com.security.web.advisory.DraftFlags.FlagSummary;
 import com.security.web.advisory.DraftModels.DraftContent;
 import com.security.web.product.ProductModels.MatchView;
 
@@ -59,10 +62,13 @@ public final class DraftViews {
 	 * @param content          편집본(아직 만들지 않았으면 null)
 	 * @param previousApproved 정정판이면 바탕 승인판 편집본(비교 탭), 아니면 null
 	 * @param conflicts        진행 중인 판일 때만 계산
+	 * @param flags            판정 표시(진행 중인 판이고 편집본이 있을 때만, D-067). 저장한 편집본 기준이다.
+	 * @param summary          판정 요약(flags가 없으면 null)
 	 */
 	public record DraftView(ReviewState state, DraftContent content, String baseRulesVersion,
 			OffsetDateTime draftUpdatedAt, String draftUpdatedBy, List<ProductLabel> products, List<RowMatch> rowMatches,
-			List<ConflictView> conflicts, List<LinkedReceiptView> linkedReceipts, DraftContent previousApproved) {
+			List<ConflictView> conflicts, List<LinkedReceiptView> linkedReceipts, DraftContent previousApproved,
+			List<DraftFlag> flags, FlagSummary summary) {
 	}
 
 	/** 편집본 저장. */
@@ -94,6 +100,40 @@ public final class DraftViews {
 
 	public record ApproveResult(DraftView view, String internalIdentifier, int vulnerabilityCount, int productCount,
 			int ruleCount) {
+	}
+
+	// ------------------------------------------------------------------ 일괄 처리(D-067)
+
+	/** 일괄 처리 종류: 검토 완료 저장(검토 요청) 또는 보류(추가자료 필요). */
+	public enum BulkAction {
+		SUBMIT, DEFER
+	}
+
+	public record BulkItem(UUID revisionId, Integer expectedRowVersion) {
+	}
+
+	/**
+	 * @param note 공통 검토 의견(검토 완료 저장: 의견이 없는 건에만 넣는다) 또는 보류 사유(필수)
+	 */
+	public record BulkCommand(BulkAction action, List<BulkItem> items, String note) {
+
+		public BulkCommand {
+			items = items == null ? List.of() : List.copyOf(items);
+		}
+	}
+
+	/**
+	 * 건별 결과. 실패한 건은 반영하지 않고 이유를 돌려준다(다른 건에는 영향이 없다).
+	 *
+	 * @param code       성공이면 null, 실패면 오류 코드(VALIDATION_FAILED, REVISION_CONFLICT 등)
+	 * @param rowVersion 성공한 건의 새 row_version
+	 * @param errors     실패 이유(판정 표시·검사 오류)
+	 */
+	public record BulkItemResult(UUID revisionId, boolean ok, String code, Integer rowVersion,
+			List<FieldErrorItem> errors) {
+	}
+
+	public record BulkResult(BulkAction action, int requested, int succeeded, int failed, List<BulkItemResult> results) {
 	}
 
 }

@@ -18,6 +18,9 @@ import com.security.common.error.FieldErrorItem;
 import com.security.web.advisory.AdvisoryReviewModels.CandidateView;
 import com.security.web.advisory.AdvisoryReviewModels.ConditionView;
 import com.security.web.advisory.AdvisoryReviewModels.CveView;
+import com.security.web.advisory.DraftFlags.DraftFlag;
+import com.security.web.advisory.DraftFlags.ReviewSignals;
+import com.security.web.advisory.DraftFlags.Severity;
 import com.security.web.advisory.DraftModels.ApprovalContext;
 import com.security.web.advisory.DraftModels.DraftCondition;
 import com.security.web.advisory.DraftModels.DraftContent;
@@ -34,6 +37,8 @@ import com.security.web.product.NumericVersions;
  * <li>저장 검사: 형식·길이·개수만 본다(작업 중인 편집본은 미완성일 수 있다).</li>
  * <li>승인 검사: 출처·근거·표준 제품·적용 CVE·버전 조건·확인 표시. 제품 행이 없어도 승인할 수 있다(D-052-5).</li>
  * <li>조건 서명: 같은 CVE·같은 표준 제품의 다른 공지 승인 조건과 비교해 상충을 찾는다(D-052-3).</li>
+ * <li>판정 표시: 저장 검사·승인 검사·추출 표시를 승인 불가/확인 권장/참고로 묶는다({@link #computeFlags}, D-067).
+ * 검토 완료 저장·일괄 저장·승인은 {@link #saveErrors}로 같은 판정을 다시 계산해 막는다.</li>
  * </ul>
  */
 public final class DraftRules {
@@ -133,7 +138,9 @@ public final class DraftRules {
 					blankToNull(p.fixedVersion()), blankToNull(p.fixedRaw()), p.evidenceLine(),
 					blankToNull(p.evidenceText()), conditions));
 		}
-		return new DraftContent(cves, products);
+		// 확인함 표시는 정해진 코드만 한 번씩 남긴다.
+		List<String> acks = content.acks().stream().filter(DraftFlags.ACK_CODES::contains).distinct().sorted().toList();
+		return new DraftContent(cves, products, acks);
 	}
 
 	/** 임시 저장 검사: 형식·길이·개수·참조만 본다. 정리({@link #normalize})한 값을 넣는다. */
@@ -358,6 +365,129 @@ public final class DraftRules {
 				}
 			}
 		}
+	}
+
+	// ------------------------------------------------------------------ 판정 표시(D-067)
+
+	/**
+	 * 편집본의 판정 표시. 정리({@link #normalize})한 편집본을 넣는다. 순서: 후보 바뀜, 저장 검사 오류, 승인 검사 오류,
+	 * 추출 표시 경고, 참고. 근거·검토 의견은 저장할 때 받으므로 표시하지 않는다({@link #saveErrors}가 따로 본다).
+	 */
+	static List<DraftFlag> computeFlags(DraftContent content, ApprovalContext context, ReviewSignals signals) {
+		List<DraftFlag> flags = new ArrayList<>();
+		if (signals.candidateChanged()) {
+			flags.add(blocker(new FieldErrorItem("candidateChanged", "CHANGED",
+					"다시 추출로 자동 후보가 바뀌었습니다. 후보를 비교하고 작업 내용을 보관한 뒤 저장해 주세요.")));
+		}
+		List<FieldErrorItem> structure = structureErrors(content, context.sourceInput(), context.reviewNote());
+		structure.forEach(error -> flags.add(blocker(error)));
+		if (structure.isEmpty()) {
+			for (FieldErrorItem error : approvalErrors(content, context)) {
+				if (isReviewNoteRequired(error)) {
+					continue;
+				}
+				flags.add("UNCONFIRMED".equals(error.code())
+						? new DraftFlag(error.code(), Severity.WARNING, error.field(), error.message(), false, false)
+						: blocker(error));
+			}
+		}
+		Set<String> acks = new HashSet<>(content.acks());
+		if (signals.attachmentOnly()) {
+			flags.add(ackWarning(DraftFlags.ATTACHMENT_ONLY, "receipt",
+					"영향 제품이 첨부 파일에만 있다고 되어 있습니다. 첨부를 확인해 영향 제품을 넣고 [확인함]을 표시해 주세요.", acks));
+		}
+		if (signals.truncated()) {
+			flags.add(ackWarning(DraftFlags.TRUNCATED, "receipt",
+					"CVE·영향 제품이 상한(CVE 500개, 제품 300행)을 넘어 일부만 추출했습니다. 원문과 대조한 뒤 [확인함]을 표시해 주세요.",
+					acks));
+		}
+		if (content.products().isEmpty()) {
+			if (needsProducts(content, signals)) {
+				// CVE·영향 제품 절이 있는 취약점 공지는 제품 없이 저장하지 않는다(D-068). 버전이 없으면 행에 설정 확인 필요를 지정한다.
+				flags.add(blocker(new FieldErrorItem("products", DraftFlags.PRODUCTS_REQUIRED,
+						"취약점 공지인데 영향 제품 행이 없습니다. 원문(첨부)에서 제품·버전을 입력하세요. "
+								+ "버전이 적혀 있지 않으면 제품 행에 '설정 확인 필요'를 지정하세요.")));
+			} else {
+				flags.add(ackWarning(DraftFlags.NO_PRODUCTS, "products",
+						"CVE·영향 제품이 없는 안내성 공지로 보입니다. 원문에 영향 제품·버전이 있으면 추가하고, 없으면 [확인함]을 표시해 주세요.",
+						acks));
+			}
+		}
+		if (signals.conflicts() > 0) {
+			flags.add(info("CONFLICT", "conflicts", "같은 CVE·표준 제품에 조건이 다른 승인 규칙이 " + signals.conflicts()
+					+ "건 있습니다. 관리자가 승인할 때 확인합니다."));
+		}
+		if (activeCves(content).isEmpty() && !content.products().isEmpty()) {
+			flags.add(info("NO_CVE", "cves", "CVE가 없어 승인할 때 내부 ID(P27-연도-순번)를 붙입니다."));
+		}
+		for (int i = 0; i < content.products().size(); i++) {
+			List<DraftCondition> conditions = content.products().get(i).conditions();
+			for (int j = 0; j < conditions.size(); j++) {
+				String path = "products[" + i + "].conditions[" + j + "].kind";
+				if (conditions.get(j).flags().contains("VENDOR_SPECIFIC")) {
+					flags.add(info("VENDOR_SPECIFIC", path, "제조사 고유 표기 버전입니다. 같은 표기일 때만 일치로 봅니다."));
+				}
+				if (conditions.get(j).flags().contains("WILDCARD")) {
+					flags.add(info("WILDCARD", path, "원문에 와일드카드(*) 표기가 있습니다. 조건이 원문과 맞는지 확인해 주세요."));
+				}
+			}
+		}
+		return flags;
+	}
+
+	/**
+	 * 검토 완료 저장·일괄 저장·승인을 막는 오류: 승인 불가, 확인하지 않은 확인 권장, 근거·검토 의견 없음.
+	 * 오류가 없으면 빈 목록.
+	 */
+	static List<FieldErrorItem> saveErrors(List<DraftFlag> flags, String reviewNote) {
+		List<FieldErrorItem> errors = new ArrayList<>();
+		if (isBlank(reviewNote)) {
+			errors.add(new FieldErrorItem("reviewNote", "REQUIRED", "근거·검토 의견을 입력해 주세요."));
+		}
+		for (DraftFlag flag : flags) {
+			if (flag.blocking()) {
+				errors.add(new FieldErrorItem(flag.path(), flag.code(), flag.message()));
+			}
+		}
+		return errors;
+	}
+
+	/** 지금 표시되는 [확인함] 경고의 확인만 남긴다. 제품 행을 추가해 사라진 경고의 확인은 지운다(다시 생기면 다시 확인). */
+	static DraftContent retainAcks(DraftContent content, ReviewSignals signals) {
+		Set<String> raised = new HashSet<>();
+		if (signals.attachmentOnly()) {
+			raised.add(DraftFlags.ATTACHMENT_ONLY);
+		}
+		if (signals.truncated()) {
+			raised.add(DraftFlags.TRUNCATED);
+		}
+		if (content.products().isEmpty() && !needsProducts(content, signals)) {
+			raised.add(DraftFlags.NO_PRODUCTS);
+		}
+		List<String> acks = content.acks().stream().filter(raised::contains).toList();
+		return acks.size() == content.acks().size() ? content
+				: new DraftContent(content.cves(), content.products(), acks);
+	}
+
+	/** 영향 제품 행이 있어야 하는 공지: CVE가 하나라도 있거나(제외 포함) 본문에 영향 제품 절이 있다(D-068). */
+	static boolean needsProducts(DraftContent content, ReviewSignals signals) {
+		return !content.cves().isEmpty() || signals.affectedSection();
+	}
+
+	private static boolean isReviewNoteRequired(FieldErrorItem error) {
+		return "reviewNote".equals(error.field()) && "REQUIRED".equals(error.code());
+	}
+
+	private static DraftFlag blocker(FieldErrorItem error) {
+		return new DraftFlag(error.code(), Severity.BLOCKER, error.field(), error.message(), false, false);
+	}
+
+	private static DraftFlag ackWarning(String code, String path, String message, Set<String> acks) {
+		return new DraftFlag(code, Severity.WARNING, path, message, true, acks.contains(code));
+	}
+
+	private static DraftFlag info(String code, String path, String message) {
+		return new DraftFlag(code, Severity.INFO, path, message, false, false);
 	}
 
 	// ------------------------------------------------------------------ 조건 서명(상충 판단)

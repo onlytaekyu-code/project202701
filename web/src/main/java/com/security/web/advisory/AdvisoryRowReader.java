@@ -5,9 +5,11 @@ import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 import org.apache.poi.EncryptedDocumentException;
 import org.apache.poi.ooxml.POIXMLException;
@@ -19,9 +21,11 @@ import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellType;
 import org.apache.poi.ss.usermodel.DataFormatter;
 import org.apache.poi.ss.usermodel.DateUtil;
+import org.apache.poi.ss.usermodel.FormulaError;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.util.CellRangeAddress;
+import org.apache.poi.ss.util.NumberToTextConverter;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -34,7 +38,9 @@ import com.security.web.advisory.WorkbookRejectedException.Reason;
  * <ul>
  * <li>업로드 때와 같은 형식 검사·압축 폭탄 한도를 다시 적용한다(저장 파일도 신뢰하지 않음).</li>
  * <li>셀은 실제 열 번호로 읽는다. 빈 셀이 있어도 뒤 열이 당겨지지 않는다.</li>
- * <li>수식은 계산하지 않고 저장된 결과를 읽으며 수식 셀임을 표시한다.</li>
+ * <li>수식은 계산하지 않고 저장된 결과를 읽으며 수식 셀임을 표시한다. 저장된 결과가 없으면 값을 비우고 그 사실을 표시한다.</li>
+ * <li>원래 값(숫자·날짜·참거짓·오류)과 수식 원문을 표시값과 함께 보존한다(원본 셀 보존, sub01 §4.1).</li>
+ * <li>숨김 행·숨김 열은 읽되 표시한다(분류 단계에서 경고, D-066).</li>
  * <li>병합 범위 안의 셀은 왼쪽 위 셀 값으로 채우고 병합 값임을 표시한다. 범위 밖으로 값을 넓히지 않는다.</li>
  * <li>날짜 서식 숫자 셀은 날짜로도 읽는다(표시값은 그대로 보존).</li>
  * </ul>
@@ -43,6 +49,8 @@ import com.security.web.advisory.WorkbookRejectedException.Reason;
 public class AdvisoryRowReader {
 
 	private static final Logger log = LoggerFactory.getLogger(AdvisoryRowReader.class);
+	/** 보존하는 수식 원문 상한(엑셀 수식 최대 길이). */
+	static final int MAX_FORMULA_TEXT = 8192;
 
 	/**
 	 * @param file       저장된 업로드 파일
@@ -103,19 +111,37 @@ public class AdvisoryRowReader {
 				columnCount = Math.max(columnCount, cell.column());
 			}
 			if (rowIndex == headerRow - 1) {
-				headerCells = cells;
+				// 저장된 결과 없는 수식(빈 표시값)은 헤더 값으로 쓰지 않는다.
+				headerCells = cells.stream().filter(cell -> !cell.text().isEmpty()).toList();
 				continue;
 			}
 			dataRowCount++;
 			if (dataRowCount > AdvisoryWorkbookInspector.MAX_ROWS) {
 				throw new WorkbookRejectedException(Reason.TOO_MANY_ROWS);
 			}
-			rows.add(new SheetData.Row(rowIndex + 1, cells));
+			Row source = sheet.getRow(rowIndex);
+			rows.add(new SheetData.Row(rowIndex + 1, cells, source != null && source.getZeroHeight()));
 			lastDataRow = rowIndex + 1;
 		}
 		// 헤더와 마지막 값 있는 행 사이의 빈 행 수
 		int emptyRows = Math.max(0, lastDataRow - headerRow - rows.size());
-		return new SheetData(sheetIndex, sheet.getSheetName(), headerRow, headerCells, rows, emptyRows, columnCount);
+		return new SheetData(sheetIndex, sheet.getSheetName(), headerRow, headerCells, rows, emptyRows, columnCount,
+				hiddenColumns(sheet, columnCount));
+	}
+
+	/** 값이 있는 열 범위(최대 100열) 안의 숨김 열 번호(1부터). */
+	private static Set<Integer> hiddenColumns(Sheet sheet, int columnCount) {
+		Set<Integer> hidden = new HashSet<>();
+		for (int columnIndex = 0; columnIndex < Math.min(columnCount, AdvisoryWorkbookInspector.MAX_COLUMNS); columnIndex++) {
+			try {
+				if (sheet.isColumnHidden(columnIndex)) {
+					hidden.add(columnIndex + 1);
+				}
+			} catch (RuntimeException e) {
+				// 열 정보를 읽지 못하면 숨김이 아닌 것으로 본다(값은 그대로 읽는다).
+			}
+		}
+		return hidden;
 	}
 
 	private static List<SheetData.Cell> readRow(Sheet sheet, int rowIndex, DataFormatter formatter, MergedIndex merged)
@@ -126,7 +152,7 @@ public class AdvisoryRowReader {
 		if (row != null && row.getLastCellNum() > AdvisoryWorkbookInspector.MAX_COLUMNS) {
 			for (Cell cell : row) {
 				if (cell.getColumnIndex() >= AdvisoryWorkbookInspector.MAX_COLUMNS
-						&& toCell(cell, cell.getColumnIndex() + 1, formatter, false) != null) {
+						&& !AdvisoryWorkbookInspector.cellText(cell, formatter).isEmpty()) {
 					throw new WorkbookRejectedException(Reason.TOO_MANY_COLUMNS);
 				}
 			}
@@ -151,15 +177,19 @@ public class AdvisoryRowReader {
 		return cells;
 	}
 
-	private static SheetData.Cell toCell(Cell cell, int column, DataFormatter formatter, boolean merged) {
+	static SheetData.Cell toCell(Cell cell, int column, DataFormatter formatter, boolean merged) {
 		if (cell == null || cell.getCellType() == CellType.BLANK) {
 			return null;
+		}
+		boolean formula = cell.getCellType() == CellType.FORMULA;
+		if (formula && !AdvisoryWorkbookInspector.hasCachedValue(cell)) {
+			// 저장된 결과가 없는 수식: 값은 비우고 수식 원문만 보존한다(0으로 오인하지 않게).
+			return new SheetData.Cell(column, "", "STRING", null, true, merged, null, formulaText(cell), false);
 		}
 		String text = AdvisoryWorkbookInspector.cellText(cell, formatter);
 		if (text.isEmpty()) {
 			return null;
 		}
-		boolean formula = cell.getCellType() == CellType.FORMULA;
 		CellType valueType = formula ? cachedType(cell) : cell.getCellType();
 		LocalDate date = null;
 		String type;
@@ -178,7 +208,37 @@ public class AdvisoryRowReader {
 		}
 		// 표시값은 원문 그대로 보존하고 앞뒤 공백만 원문에서 유지한다(분류 단계에서 정리).
 		String original = formatter.formatCellValue(cell);
-		return new SheetData.Cell(column, original == null ? text : original, type, date, formula, merged);
+		String display = original == null ? text : original;
+		String raw = rawValue(cell, type);
+		return new SheetData.Cell(column, display, type, date, formula, merged,
+				raw == null || raw.equals(display) ? null : raw, formula ? formulaText(cell) : null, true);
+	}
+
+	/** 표시 서식을 적용하기 전 값. 문자열 셀은 표시값과 같으므로 null. */
+	private static String rawValue(Cell cell, String type) {
+		try {
+			return switch (type) {
+				case "NUMERIC" -> NumberToTextConverter.toText(cell.getNumericCellValue());
+				case "DATE" -> cell.getLocalDateTimeCellValue().toString();
+				case "BOOLEAN" -> String.valueOf(cell.getBooleanCellValue());
+				case "ERROR" -> FormulaError.forInt(cell.getErrorCellValue()).getString();
+				default -> null;
+			};
+		} catch (RuntimeException e) {
+			return null;
+		}
+	}
+
+	private static String formulaText(Cell cell) {
+		try {
+			String formula = cell.getCellFormula();
+			if (formula == null || formula.isEmpty()) {
+				return null;
+			}
+			return formula.length() <= MAX_FORMULA_TEXT ? formula : formula.substring(0, MAX_FORMULA_TEXT);
+		} catch (RuntimeException e) {
+			return null;
+		}
 	}
 
 	private static CellType cachedType(Cell cell) {

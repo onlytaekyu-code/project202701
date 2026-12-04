@@ -5,12 +5,21 @@ import java.util.List;
 /**
  * 공지 XLSX 분석 결과(SCR-02 "시트 후보·헤더 후보"). 헤더 셀 값만 담고 본문 행은 담지 않는다.
  *
- * @param sheets 시트 순서대로
+ * @param sheets   시트 순서대로
+ * @param warnings 통합 문서 경고 코드(예: {@value #EXTERNAL_LINKS}). 이전에 저장한 분석 결과에는 없어 빈 목록으로 읽는다
  */
-public record WorkbookSummary(List<SheetSummary> sheets) {
+public record WorkbookSummary(List<SheetSummary> sheets, List<String> warnings) {
+
+	/** 다른 통합 문서 참조(외부 링크)나 외부 데이터 연결이 있음. 수식을 계산하지 않으므로 접속하지 않는다(D-066). */
+	public static final String EXTERNAL_LINKS = "EXTERNAL_LINKS";
 
 	public WorkbookSummary {
 		sheets = List.copyOf(sheets);
+		warnings = warnings == null ? List.of() : List.copyOf(warnings);
+	}
+
+	public WorkbookSummary(List<SheetSummary> sheets) {
+		this(sheets, List.of());
 	}
 
 	/**

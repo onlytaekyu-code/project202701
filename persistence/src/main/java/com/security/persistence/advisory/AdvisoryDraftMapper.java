@@ -97,6 +97,9 @@ public interface AdvisoryDraftMapper {
 	int updateDraft(@Param("revisionId") UUID revisionId, @Param("content") JsonbValue content,
 			@Param("actorId") UUID actorId);
 
+	/** 다시 추출로 편집본을 새 후보로 다시 만들었을 때 "후보 바뀜" 표시를 지운다(D-068). */
+	int clearCandidateChanged(@Param("revisionId") UUID revisionId);
+
 	// ------------------------------------------------------------------ 승인 규칙
 
 	/** 효력 종료한 영향 제품 행의 순번(정정판 복사에서 뺀다). */

@@ -54,6 +54,8 @@ import tools.jackson.databind.json.JsonMapper;
  * <li>임시 파일로 받으며 크기·SHA-256 계산(20MB 상한).</li>
  * <li>같은 파일의 기존 업로드로 중복 판단(D-039-3). 같은 기준월이면 DUPLICATE 기록, 다른 기준월만 있으면 확인 요청(409).</li>
  * <li>새 업로드면 형식 검사·분석 후 최종 위치로 옮기고 upload_batch(RECEIVED)를 남긴다. 트랜잭션이 롤백되면 옮긴 파일을 지운다.</li>
+ * <li>형식 검사에서 거부되면 파일을 저장하지 않고 upload_batch(FAILED, 거부 사유)를 별도 트랜잭션으로 남긴 뒤 400으로 답한다
+ * (SCR-06 "파일 처리 오류를 추적", D-065). 같은 요청 키로 다시 보내면 같은 400을 돌려준다.</li>
  * </ol>
  * 같은 요청 키·같은 파일 판단은 트랜잭션 advisory lock으로 직렬화하고, DB 부분 유일 색인이 최종으로 막는다.
  * 공지 내용은 로그·감사에 남기지 않는다.
@@ -76,16 +78,18 @@ public class AdvisoryImportService {
 	private final AdvisoryWorkbookInspector inspector;
 	private final StorageSettingsService storageSettingsService;
 	private final AuditService auditService;
+	private final UploadFailureRecorder failureRecorder;
 	private final JsonMapper jsonMapper;
 
 	public AdvisoryImportService(UploadBatchMapper uploadBatchMapper, AdvisoryFileStore fileStore,
 			AdvisoryWorkbookInspector inspector, StorageSettingsService storageSettingsService,
-			AuditService auditService, JsonMapper jsonMapper) {
+			AuditService auditService, UploadFailureRecorder failureRecorder, JsonMapper jsonMapper) {
 		this.uploadBatchMapper = uploadBatchMapper;
 		this.fileStore = fileStore;
 		this.inspector = inspector;
 		this.storageSettingsService = storageSettingsService;
 		this.auditService = auditService;
+		this.failureRecorder = failureRecorder;
 		this.jsonMapper = jsonMapper;
 	}
 
@@ -122,6 +126,9 @@ public class AdvisoryImportService {
 			if (!actor.userId().equals(previous.getCreatedBy())) {
 				throw reject(actor, command.requestKey(), ErrorCode.DUPLICATE_REQUEST, "upload request key used by another user");
 			}
+			if ("FAILED".equals(previous.getStatus())) {
+				throw failed(failureReasonOf(previous));
+			}
 			return toResult(previous, true);
 		}
 
@@ -155,7 +162,7 @@ public class AdvisoryImportService {
 			try {
 				summary = inspector.inspect(temp.path());
 			} catch (WorkbookRejectedException e) {
-				throw validation(e.reason());
+				throw recordFailure(command, reportMonth, note, filename, temp, e.reason(), actor);
 			}
 			StoredFile stored;
 			try {
@@ -199,7 +206,7 @@ public class AdvisoryImportService {
 	public UploadDetail get(UUID id) {
 		UploadBatchRow row = load(id);
 		UploadResult result = toResult(row, false);
-		return new UploadDetail(result.batch(), result.duplicateOf(), result.sheets());
+		return new UploadDetail(result.batch(), result.duplicateOf(), result.sheets(), result.warnings());
 	}
 
 	@PreAuthorize("hasRole('VIEWER')")
@@ -219,6 +226,32 @@ public class AdvisoryImportService {
 		} catch (IOException e) {
 			log.error("Uploaded file could not be written to storage", e);
 			throw new BusinessException(ErrorCode.STORAGE_UNAVAILABLE, "receive failed");
+		}
+	}
+
+	/**
+	 * 형식 검사에서 거부된 업로드를 FAILED로 남기고 돌려줄 400을 만든다. 기록에 실패해도 업로드 거부 응답은 그대로 준다
+	 * (기록 실패가 사용자 응답을 바꾸지 않게 하고, 원인은 로그로 남긴다).
+	 */
+	private BusinessException recordFailure(UploadCommand command, String reportMonth, String note, String filename,
+			TempFile temp, WorkbookRejectedException.Reason reason, ActorContext actor) {
+		UploadBatchWrite batch = newBatch(command, reportMonth, note, filename, temp, actor);
+		batch.setStatus("FAILED");
+		batch.setFailureReason(reason.name());
+		try {
+			failureRecorder.record(batch, actor);
+		} catch (RuntimeException e) {
+			log.error("Rejected upload could not be recorded as FAILED", e);
+			return validation(reason);
+		}
+		return failed(reason);
+	}
+
+	private static WorkbookRejectedException.Reason failureReasonOf(UploadBatchRow row) {
+		try {
+			return WorkbookRejectedException.Reason.valueOf(row.getFailureReason());
+		} catch (IllegalArgumentException | NullPointerException e) {
+			return WorkbookRejectedException.Reason.UNREADABLE;
 		}
 	}
 
@@ -284,18 +317,18 @@ public class AdvisoryImportService {
 				.map(sheet -> new SheetSummary(sheet.index(), sheet.name(), sheet.hidden(), sheet.rowCount(),
 						sheet.columnCount(), sheet.headerCandidates().stream().limit(max).toList()))
 				.toList();
-		return new WorkbookSummary(sheets);
+		return new WorkbookSummary(sheets, summary.warnings());
 	}
 
-	private List<SheetSummary> decodeSummary(JsonbValue value) {
+	private WorkbookSummary decodeSummary(JsonbValue value) {
 		if (value == null) {
-			return List.of();
+			return new WorkbookSummary(List.of());
 		}
 		try {
-			return jsonMapper.readValue(value.json(), WorkbookSummary.class).sheets();
+			return jsonMapper.readValue(value.json(), WorkbookSummary.class);
 		} catch (JacksonException e) {
 			log.warn("Stored sheet summary could not be read");
-			return List.of();
+			return new WorkbookSummary(List.of());
 		}
 	}
 
@@ -305,7 +338,8 @@ public class AdvisoryImportService {
 			UploadBatchRow original = uploadBatchMapper.selectById(row.getDuplicateOf());
 			duplicateOf = original == null ? null : toView(original);
 		}
-		return new UploadResult(toView(row), duplicateOf, decodeSummary(row.getSheetSummary()), replayed);
+		WorkbookSummary summary = decodeSummary(row.getSheetSummary());
+		return new UploadResult(toView(row), duplicateOf, summary.sheets(), replayed, summary.warnings());
 	}
 
 	private UploadBatchRow load(UUID id) {
@@ -319,7 +353,7 @@ public class AdvisoryImportService {
 	static UploadBatchView toView(UploadBatchRow row) {
 		return new UploadBatchView(row.getId(), row.getReportMonth(), row.getOriginalFilename(), row.getFileSize(),
 				row.getFileSha256(), row.getStatus(), row.getDuplicateOf(), row.getNote(), row.getCreatedAt(),
-				row.getCreatedByLogin());
+				row.getCreatedByLogin(), row.getFailureReason());
 	}
 
 	private static FieldErrorItem fileError(WorkbookRejectedException.Reason reason) {
@@ -329,6 +363,12 @@ public class AdvisoryImportService {
 	private static BusinessException validation(WorkbookRejectedException.Reason reason) {
 		return new BusinessException(ErrorCode.VALIDATION_FAILED, "upload file rejected: " + reason,
 				List.of(fileError(reason)));
+	}
+
+	/** FAILED로 기록한 거부. 메시지에 이력에 남겼음을 덧붙인다. */
+	private static BusinessException failed(WorkbookRejectedException.Reason reason) {
+		return new BusinessException(ErrorCode.VALIDATION_FAILED, "upload file rejected and recorded: " + reason,
+				List.of(new FieldErrorItem("file", reason.name(), reason.message() + " 업로드 이력에 실패로 기록했습니다.")));
 	}
 
 	private BusinessException reject(ActorContext actor, String requestKey, ErrorCode code, String logDetail) {

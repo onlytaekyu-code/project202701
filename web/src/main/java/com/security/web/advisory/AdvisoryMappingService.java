@@ -126,7 +126,7 @@ public class AdvisoryMappingService {
 		ImportMappingRow template = importMappingMapper.selectActive(KIND, fingerprint);
 		int lastColumn = data.columnCount();
 		List<HeaderColumn> columns = new ArrayList<>(lastColumn);
-		Map<String, Integer> byAlias = new LinkedHashMap<>();
+		FieldMapping.AliasSuggestion alias = FieldMapping.suggestByAlias(data.headerCells());
 		for (int column = 1; column <= lastColumn; column++) {
 			String text = "";
 			String field = null;
@@ -136,11 +136,11 @@ public class AdvisoryMappingService {
 					AdvisoryField match = AdvisoryField.fromHeader(cell.text());
 					if (match != null) {
 						field = match.key();
-						byAlias.putIfAbsent(field, column);
 					}
 				}
 			}
-			columns.add(new HeaderColumn(column, CellReference.convertNumToColString(column - 1), text, field));
+			columns.add(new HeaderColumn(column, CellReference.convertNumToColString(column - 1), text, field,
+					data.hiddenColumns().contains(column)));
 		}
 		Map<String, Integer> suggested;
 		if (fingerprint.equals(row.getHeaderFingerprint()) && Objects.equals(row.getSheetIndex(), sheetIndex)
@@ -149,11 +149,11 @@ public class AdvisoryMappingService {
 		} else if (template != null) {
 			suggested = decodeFieldMap(template.getFieldMap());
 		} else {
-			suggested = byAlias;
+			suggested = alias.suggested();
 		}
 		return new HeaderView(sheetIndex, data.sheetName(), headerRow, columns, fingerprint,
 				template == null ? null : new TemplateView(template.getId(), template.getVersion()), suggested,
-				data.rows().size());
+				data.rows().size(), alias.warnings());
 	}
 
 	// ------------------------------------------------------------------ 미리보기
@@ -328,7 +328,7 @@ public class AdvisoryMappingService {
 	private List<ClassifiedRow> classifyAll(SheetData data, FieldMapping mapping) {
 		List<ClassifiedRow> classified = new ArrayList<>(data.rows().size());
 		for (SheetData.Row row : data.rows()) {
-			ClassifiedRow result = ReceiptClassifier.classify(row, mapping, data.headerCells());
+			ClassifiedRow result = ReceiptClassifier.classify(row, mapping, data.headerCells(), data.hiddenColumns());
 			if (jsonMapper.writeValueAsString(result.rawCells()).length() > MAX_RAW_CELLS_CHARS) {
 				throw new BusinessException(ErrorCode.VALIDATION_FAILED, "row too large: " + row.rowNumber(),
 						List.of(new FieldErrorItem("headerRow", "ROW_TOO_LARGE",

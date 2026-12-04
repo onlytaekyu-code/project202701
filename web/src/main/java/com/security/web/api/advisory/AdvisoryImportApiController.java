@@ -29,6 +29,7 @@ import com.security.web.advisory.AdvisoryHistoryModels.DownloadFile;
 import com.security.web.advisory.AdvisoryHistoryModels.HistoryDetail;
 import com.security.web.advisory.AdvisoryHistoryModels.HistoryItem;
 import com.security.web.advisory.AdvisoryHistoryModels.HistoryQuery;
+import com.security.web.advisory.AdvisoryHistoryModels.ReceiptDetail;
 import com.security.web.advisory.AdvisoryHistoryModels.ReceiptItem;
 import com.security.web.advisory.AdvisoryHistoryService;
 import com.security.web.advisory.AdvisoryImportModels.UploadBatchView;
@@ -149,8 +150,10 @@ public class AdvisoryImportApiController {
 			@RequestParam(name = "q", required = false) @Size(max = 200) String q,
 			@RequestParam(name = "source", required = false) @Size(max = 200) String source,
 			@RequestParam(name = "page", required = false) Integer page,
-			@RequestParam(name = "size", required = false) Integer size) {
-		return advisoryHistoryService.search(new HistoryQuery(from, to, reportMonth, status, q, source, page, size));
+			@RequestParam(name = "size", required = false) Integer size,
+			@RequestParam(name = "sort", required = false) @Size(max = 40) String sort) {
+		return advisoryHistoryService.search(
+				new HistoryQuery(from, to, reportMonth, status, q, source, page, size, sort));
 	}
 
 	@GetMapping("/{id}/summary")
@@ -164,6 +167,11 @@ public class AdvisoryImportApiController {
 			@RequestParam(name = "page", required = false) Integer page,
 			@RequestParam(name = "size", required = false) Integer size) {
 		return advisoryHistoryService.receipts(id, filter, page, size);
+	}
+
+	@GetMapping("/{id}/receipts/{receiptId}")
+	public ReceiptDetail receipt(@PathVariable("id") UUID id, @PathVariable("receiptId") UUID receiptId) {
+		return advisoryHistoryService.receipt(id, receiptId);
 	}
 
 	/** 원본 내려받기. 파일명은 표시용 원본 파일명(UTF-8 인코딩), 캐시하지 않는다. */

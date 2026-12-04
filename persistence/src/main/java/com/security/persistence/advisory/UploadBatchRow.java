@@ -22,6 +22,8 @@ public class UploadBatchRow {
 	private String status;
 	private UUID duplicateOf;
 	private String note;
+	/** FAILED일 때 파일 거부 사유 코드(V014). */
+	private String failureReason;
 	private JsonbValue sheetSummary;
 	private String requestKey;
 	private long revision;
@@ -262,6 +264,14 @@ public class UploadBatchRow {
 
 	public void setCommittedBy(UUID committedBy) {
 		this.committedBy = committedBy;
+	}
+
+	public String getFailureReason() {
+		return failureReason;
+	}
+
+	public void setFailureReason(String failureReason) {
+		this.failureReason = failureReason;
 	}
 
 }

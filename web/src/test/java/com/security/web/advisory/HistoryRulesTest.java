@@ -20,11 +20,39 @@ class HistoryRulesTest {
 
 	private static Parsed parse(String from, String to, String month, String status, String q, Integer page,
 			Integer size) {
-		return HistoryRules.parse("ADVISORY", new HistoryQuery(from, to, month, status, q, null, page, size));
+		return HistoryRules.parse("ADVISORY", new HistoryQuery(from, to, month, status, q, null, page, size, null));
 	}
 
 	private static List<String> fields(Parsed parsed) {
 		return parsed.errors().stream().map(FieldErrorItem::field).toList();
+	}
+
+	private static Parsed sorted(String sort) {
+		return HistoryRules.parse("ADVISORY", new HistoryQuery(null, null, null, null, null, null, null, null, sort));
+	}
+
+	@Test
+	void sortDefaultsToNewestRegistration() {
+		Parsed parsed = sorted(null);
+
+		assertThat(parsed.errors()).isEmpty();
+		assertThat(parsed.criteria().getSortField()).isEqualTo("CREATED_AT");
+		assertThat(parsed.criteria().isSortDesc()).isTrue();
+	}
+
+	@Test
+	void sortAcceptsAllowedFieldsAndDirections() {
+		assertThat(sorted("reportMonth,asc").criteria().getSortField()).isEqualTo("REPORT_MONTH");
+		assertThat(sorted("reportMonth,asc").criteria().isSortDesc()).isFalse();
+		assertThat(sorted("filename,desc").criteria().getSortField()).isEqualTo("FILENAME");
+		assertThat(sorted("committedAt,desc").criteria().getSortField()).isEqualTo("COMMITTED_AT");
+	}
+
+	@Test
+	void sortRejectsUnknownValues() {
+		for (String sort : new String[] { "b.id,desc", "createdAt", "createdAt,DESC", "createdAt,desc,x", "status,asc" }) {
+			assertThat(fields(sorted(sort))).as(sort).containsExactly("sort");
+		}
 	}
 
 	@Test
@@ -103,11 +131,11 @@ class HistoryRulesTest {
 	@Test
 	void sourceQueryIsEscapedAndLimited() {
 		Parsed parsed = HistoryRules.parse("ADVISORY",
-				new HistoryQuery(null, null, null, null, null, " KISA_보안% ", null, null));
+				new HistoryQuery(null, null, null, null, null, " KISA_보안% ", null, null, null));
 		assertThat(parsed.criteria().getSourcePattern()).isEqualTo("%KISA\\_보안\\%%");
 
 		Parsed tooLong = HistoryRules.parse("ADVISORY",
-				new HistoryQuery(null, null, null, null, null, "a".repeat(101), null, null));
+				new HistoryQuery(null, null, null, null, null, "a".repeat(101), null, null, null));
 		assertThat(fields(tooLong)).containsExactly("source");
 	}
 

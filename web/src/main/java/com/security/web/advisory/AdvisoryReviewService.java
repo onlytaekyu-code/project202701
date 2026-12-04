@@ -1,7 +1,10 @@
 package com.security.web.advisory;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -22,6 +25,7 @@ import com.security.persistence.advisory.AdvisoryCveCandidate;
 import com.security.persistence.advisory.AdvisoryDraftMapper;
 import com.security.persistence.advisory.AdvisoryExtractionMapper;
 import com.security.persistence.advisory.AdvisoryRevisionRow;
+import com.security.persistence.advisory.DraftRows.DraftRow;
 import com.security.persistence.advisory.ReviewListRow;
 import com.security.persistence.advisory.ReviewReceiptRow;
 import com.security.persistence.advisory.SameAdvisoryRow;
@@ -30,6 +34,7 @@ import com.security.persistence.advisory.UploadBatchRow;
 import com.security.persistence.audit.AuditDetail;
 import com.security.persistence.audit.AuditEntry;
 import com.security.persistence.audit.AuditService;
+import com.security.persistence.product.ProductRows.ProductRow;
 import com.security.persistence.type.JsonbValue;
 import com.security.web.advisory.AdvisoryReviewModels.BatchExtractResult;
 import com.security.web.advisory.AdvisoryReviewModels.CandidateView;
@@ -43,9 +48,16 @@ import com.security.web.advisory.AdvisoryReviewModels.ReviewItem;
 import com.security.web.advisory.AdvisoryReviewModels.ReviewQuery;
 import com.security.web.advisory.AdvisoryReviewModels.RevisionView;
 import com.security.web.advisory.AdvisoryReviewModels.SameAdvisoryView;
+import com.security.web.advisory.DraftFlags.FlagSummary;
+import com.security.web.advisory.DraftFlags.ReviewSignals;
+import com.security.web.advisory.DraftModels.ApprovalContext;
+import com.security.web.advisory.DraftModels.DraftContent;
+import com.security.web.advisory.DraftModels.DraftProduct;
+import com.security.web.advisory.DraftModels.ProductRef;
 import com.security.web.advisory.ExtractionModels.AffectedCandidate;
 import com.security.web.advisory.ExtractionModels.CveHit;
 import com.security.web.advisory.ExtractionModels.ExtractionResult;
+import com.security.web.product.ProductService;
 import com.security.web.security.ActorContext;
 
 import tools.jackson.core.JacksonException;
@@ -59,6 +71,8 @@ import tools.jackson.databind.json.JsonMapper;
  * <li>후보 추출은 멱등이다. 이미 추출한 행은 기존 결과를 돌려주고, 다시 추출은 초안(DRAFT) 판만 row_version을 확인한 뒤 후보를 바꾼다.
  * 승인본·편집값은 바꾸지 않는다(sub01 SCR-04 "재추출은 승인본 자동 덮어쓰기 금지").</li>
  * <li>같은 업로드의 동시 추출(건별·일괄)은 업로드 단위 트랜잭션 advisory lock으로 직렬화하고, 수신 행 unique 제약이 최종 확인한다.</li>
+ * <li>처음 추출할 때 자동 후보로 편집본을 만들고, 원문 제조사·제품명이 하나로만 맞는 표준 제품을 미리 연결한다
+ * (여럿이면 비움, D-050-3). 담당자는 [편집 시작] 없이 바로 고치고, 목록은 판정 표시로 문제 있는 건을 알린다(D-067).</li>
  * <li>공지 내용은 감사·로그에 넣지 않는다(건수·규칙 버전만).</li>
  * </ul>
  */
@@ -66,8 +80,13 @@ import tools.jackson.databind.json.JsonMapper;
 public class AdvisoryReviewService {
 
 	static final int MAX_SAME_ADVISORIES = 20;
-	/** 일괄 추출 한 번에 처리하는 수신 행 상한. 남으면 다시 누른다. */
-	static final int BATCH_EXTRACT_LIMIT = 1000;
+	/**
+	 * 일괄 추출 한 번에 처리하는 수신 행 상한. 행마다 편집본을 만들고 표준 제품을 찾으므로 트랜잭션을 짧게 나눈다.
+	 * 남으면 more=true이고 화면이 이어서 다시 호출한다(D-067).
+	 */
+	static final int BATCH_EXTRACT_LIMIT = 200;
+	/** 일괄 추출이 한 번에 살펴보는 이전 규칙 초안 수(고친 편집본은 건너뛰므로 상한보다 넉넉히 본다). */
+	static final int OUTDATED_SCAN_LIMIT = 1000;
 
 	private static final Set<String> EXTRACTABLE_RECEIPTS = Set.of("RECEIVED", "CANDIDATE");
 	private static final TypeReference<List<ConditionView>> CONDITIONS = new TypeReference<>() {
@@ -80,14 +99,17 @@ public class AdvisoryReviewService {
 	private final AdvisoryExtractionMapper extractionMapper;
 	private final AdvisoryDraftMapper draftMapper;
 	private final UploadBatchMapper uploadBatchMapper;
+	private final ProductService productService;
 	private final AuditService auditService;
 	private final JsonMapper jsonMapper;
 
 	public AdvisoryReviewService(AdvisoryExtractionMapper extractionMapper, AdvisoryDraftMapper draftMapper,
-			UploadBatchMapper uploadBatchMapper, AuditService auditService, JsonMapper jsonMapper) {
+			UploadBatchMapper uploadBatchMapper, ProductService productService, AuditService auditService,
+			JsonMapper jsonMapper) {
 		this.extractionMapper = extractionMapper;
 		this.draftMapper = draftMapper;
 		this.uploadBatchMapper = uploadBatchMapper;
+		this.productService = productService;
 		this.auditService = auditService;
 		this.jsonMapper = jsonMapper;
 	}
@@ -102,10 +124,35 @@ public class AdvisoryReviewService {
 			throw new BusinessException(ErrorCode.VALIDATION_FAILED, "review query rejected", parsed.errors());
 		}
 		long total = extractionMapper.countReviews(parsed.criteria());
-		List<ReviewItem> items = extractionMapper.selectReviews(parsed.criteria()).stream()
-				.map(AdvisoryReviewService::toItem)
+		List<ReviewListRow> rows = extractionMapper.selectReviews(parsed.criteria());
+		Map<ReviewListRow, DraftContent> drafts = new HashMap<>();
+		Set<UUID> productIds = new LinkedHashSet<>();
+		for (ReviewListRow row : rows) {
+			DraftContent content = readDraft(row.getDraftContent());
+			if (content != null) {
+				drafts.put(row, content);
+				content.products().stream().map(DraftProduct::productId).filter(id -> id != null).forEach(productIds::add);
+			}
+		}
+		// 한 페이지의 표준 제품을 한 번에 읽는다(행마다 읽지 않는다).
+		Map<UUID, ProductRef> refs = new HashMap<>();
+		Map<UUID, ProductRow> products = productIds.isEmpty() ? Map.of() : productService.productsByIds(productIds);
+		products.forEach((id, p) -> refs.put(id, new ProductRef(id, p.versionScheme, "ACTIVE".equals(p.status))));
+		List<ReviewItem> items = rows.stream()
+				.map(row -> toItem(row, drafts.containsKey(row) ? flagSummary(row, drafts.get(row), refs) : null))
 				.toList();
 		return new PageResponse<>(items, total, parsed.page(), parsed.size(), uploadBatchMapper.selectNow());
+	}
+
+	/** 목록 행의 판정 요약. 편집 화면과 같은 함수로 계산한다(상충은 목록에서 계산하지 않는다). */
+	static FlagSummary flagSummary(ReviewListRow row, DraftContent content, Map<UUID, ProductRef> refs) {
+		boolean first = row.getRevNo() != null && row.getRevNo() == 1;
+		ApprovalContext context = new ApprovalContext("CANDIDATE".equals(row.getReceiptStatus()),
+				Boolean.TRUE.equals(row.getSourceMissing()), row.getSourceInput(), null, refs);
+		ReviewSignals signals = new ReviewSignals(Boolean.TRUE.equals(row.getCandidateChanged()),
+				first && Boolean.TRUE.equals(row.getAttachmentOnly()), first && Boolean.TRUE.equals(row.getTruncated()),
+				Boolean.TRUE.equals(row.getAffectedSection()), 0);
+		return DraftFlags.summarize(DraftRules.computeFlags(content, context, signals));
 	}
 
 	@PreAuthorize("hasRole('OPERATOR')")
@@ -127,6 +174,18 @@ public class AdvisoryReviewService {
 			ExtractionResult result = AdvisoryExtractor.extract(receipt.getContent());
 			UUID revisionId = register(receiptId, result, actor);
 			audit(actor, AuditAction.ADVISORY_EXTRACT, revisionId, result, false);
+			DraftStats stats = createDraft(receiptId, actor);
+			if (stats.created()) {
+				auditService.record(actor.audit(AuditEntry.builder(AuditAction.ADVISORY_DRAFT_CREATE,
+						AuditObjectType.ADVISORY_REVISION, AuditOutcome.SUCCESS))
+						.objectId(revisionId)
+						.detail(AuditDetail.builder()
+								.put("auto", true)
+								.put("products", stats.productRows())
+								.put("productLinked", stats.productLinked())
+								.build())
+						.build());
+			}
 			return new ExtractResult(loadDetail(receipt), true);
 		}
 		if (!command.rerun()) {
@@ -141,20 +200,8 @@ public class AdvisoryReviewService {
 		if (command.expectedRowVersion() == null || command.expectedRowVersion() != existing.getRowVersion()) {
 			throw reject(actor, existing.getId(), ErrorCode.REVISION_CONFLICT, "row version mismatch");
 		}
-		ExtractionResult result = AdvisoryExtractor.extract(receipt.getContent());
-		if (extractionMapper.updateRevisionExtraction(existing.getId(), command.expectedRowVersion(),
-				ExtractionModels.RULES_VERSION, result.cves().size(), result.candidates().size(),
-				result.affectedSection(), result.attachmentOnly(), result.truncated(), actor.userId()) != 1) {
-			throw reject(actor, existing.getId(), ErrorCode.REVISION_CONFLICT, "rerun update lost");
-		}
-		extractionMapper.deleteCveCandidates(existing.getId());
-		extractionMapper.deleteAffectedCandidates(existing.getId());
-		insertCandidates(existing.getId(), result);
-		if (draftMapper.selectDraft(existing.getId()) != null) {
-			// 편집본은 바꾸지 않고 "후보가 바뀜"만 표시한다. 담당자가 편집본을 다시 저장하면 지워진다(D-052).
-			draftMapper.markCandidateChanged(existing.getId());
-		}
-		audit(actor, AuditAction.ADVISORY_EXTRACT, existing.getId(), result, true);
+		RerunOutcome outcome = rerun(existing, receipt, command.expectedRowVersion(), false, actor);
+		auditRerun(actor, existing.getId(), outcome);
 		return new ExtractResult(loadDetail(receipt), false);
 	}
 
@@ -176,6 +223,9 @@ public class AdvisoryReviewService {
 		int withCandidates = 0;
 		int attachmentOnly = 0;
 		int withoutCve = 0;
+		int drafts = 0;
+		int productRows = 0;
+		int productLinked = 0;
 		for (UUID receiptId : receiptIds.subList(0, Math.min(receiptIds.size(), BATCH_EXTRACT_LIMIT))) {
 			ReviewReceiptRow receipt = loadReceipt(receiptId);
 			ExtractionResult result = AdvisoryExtractor.extract(receipt.getContent());
@@ -184,13 +234,177 @@ public class AdvisoryReviewService {
 			withCandidates += result.candidates().isEmpty() ? 0 : 1;
 			attachmentOnly += result.attachmentOnly() ? 1 : 0;
 			withoutCve += result.cves().isEmpty() ? 1 : 0;
+			DraftStats stats = createDraft(receiptId, actor);
+			drafts += stats.created() ? 1 : 0;
+			productRows += stats.productRows();
+			productLinked += stats.productLinked();
+		}
+		// 이전 규칙으로 추출한 1판 초안: 편집본에 손대지 않았으면 새 규칙으로 다시 추출해 편집본을 새 후보로 바꾼다(D-068).
+		// 담당자가 고친 편집본은 덮어쓰지 않고 건너뛴다(건별 [다시 추출]로 후보 바뀜을 확인하며 처리).
+		int room = BATCH_EXTRACT_LIMIT - extracted;
+		int reextracted = 0;
+		int skippedEdited = 0;
+		if (room > 0) {
+			for (UUID receiptId : extractionMapper.selectOutdatedDraftReceiptIds(batchId, ExtractionModels.RULES_VERSION,
+					OUTDATED_SCAN_LIMIT)) {
+				if (reextracted >= room) {
+					more = true;
+					break;
+				}
+				AdvisoryRevisionRow existing = extractionMapper.selectRevisionByReceipt(receiptId);
+				ReviewReceiptRow receipt = loadReceipt(receiptId);
+				if (existing == null || !EXTRACTABLE_RECEIPTS.contains(receipt.getStatus())) {
+					continue;
+				}
+				RerunOutcome outcome = rerun(existing, receipt, existing.getRowVersion(), true, actor);
+				if (outcome == null) {
+					skippedEdited++;
+					continue;
+				}
+				auditRerun(actor, existing.getId(), outcome);
+				reextracted++;
+				productRows += outcome.productRows();
+				productLinked += outcome.productLinked();
+			}
+			room -= reextracted;
+		}
+		// 자동 편집본 도입 전에 추출만 해 둔 1판 초안도 같은 상한 안에서 편집본을 채운다.
+		if (room > 0) {
+			List<UUID> withoutDraft = extractionMapper.selectReceiptIdsWithoutDraft(batchId, room + 1);
+			more = more || withoutDraft.size() > room;
+			for (UUID receiptId : withoutDraft.subList(0, Math.min(withoutDraft.size(), room))) {
+				DraftStats stats = createDraft(receiptId, actor);
+				drafts += stats.created() ? 1 : 0;
+				productRows += stats.productRows();
+				productLinked += stats.productLinked();
+			}
 		}
 		auditService.record(actor.audit(AuditEntry.builder(AuditAction.ADVISORY_EXTRACT_BATCH,
 				AuditObjectType.UPLOAD_BATCH, AuditOutcome.SUCCESS))
 				.objectId(batchId)
-				.detail(batchAuditDetail(extracted, withCandidates, attachmentOnly, withoutCve, more))
+				.detail(batchAuditDetail(extracted, withCandidates, attachmentOnly, withoutCve, more, drafts,
+						productLinked, reextracted, skippedEdited))
 				.build());
-		return new BatchExtractResult(batchId, extracted, withCandidates, attachmentOnly, withoutCve, more);
+		return new BatchExtractResult(batchId, extracted, withCandidates, attachmentOnly, withoutCve, more, drafts,
+				productRows, productLinked, reextracted, skippedEdited);
+	}
+
+	// ------------------------------------------------------------------ 내부: 다시 추출(D-068)
+
+	/**
+	 * 다시 추출 결과.
+	 *
+	 * @param draftRefreshed 손대지 않은 편집본을 새 후보로 다시 만들었는지
+	 * @param productRows    다시 만든 편집본의 제품 행 수
+	 * @param productLinked  그중 표준 제품을 자동 연결한 행 수
+	 */
+	record RerunOutcome(ExtractionResult result, boolean draftRefreshed, int productRows, int productLinked) {
+	}
+
+	/**
+	 * 1판 초안을 지금 규칙으로 다시 추출한다. 편집본이 자동 후보 그대로면(담당자가 고치지 않음) 새 후보로 편집본을
+	 * 다시 만들고, 고쳤으면 편집본은 두고 "후보가 바뀜"만 표시한다(담당자가 편집본을 다시 저장하면 지워진다, D-052).
+	 *
+	 * @param skipEdited 고친 편집본이면 아무것도 하지 않고 null을 돌려준다(일괄 추출)
+	 */
+	private RerunOutcome rerun(AdvisoryRevisionRow existing, ReviewReceiptRow receipt, int expectedRowVersion,
+			boolean skipEdited, ActorContext actor) {
+		UUID revisionId = existing.getId();
+		DraftRow draft = draftMapper.selectDraft(revisionId);
+		DraftContent stored = draft == null ? null : readDraft(draft.content);
+		boolean untouched = stored != null && untouched(revisionId, stored);
+		if (skipEdited && draft != null && !untouched) {
+			return null;
+		}
+		ExtractionResult result = AdvisoryExtractor.extract(receipt.getContent());
+		if (extractionMapper.updateRevisionExtraction(revisionId, expectedRowVersion, ExtractionModels.RULES_VERSION,
+				result.cves().size(), result.candidates().size(), result.affectedSection(), result.attachmentOnly(),
+				result.truncated(), actor.userId()) != 1) {
+			throw reject(actor, revisionId, ErrorCode.REVISION_CONFLICT, "rerun update lost");
+		}
+		extractionMapper.deleteCveCandidates(revisionId);
+		extractionMapper.deleteAffectedCandidates(revisionId);
+		insertCandidates(revisionId, result);
+		if (draft == null) {
+			return new RerunOutcome(result, false, 0, 0);
+		}
+		if (!untouched) {
+			draftMapper.markCandidateChanged(revisionId);
+			return new RerunOutcome(result, false, 0, 0);
+		}
+		DraftContent auto = autoContent(revisionId);
+		// [확인함]은 같은 공지에 대한 확인이므로 남긴다. 사라진 경고의 확인은 보관할 때 지운다(retainAcks).
+		DraftContent fresh = new DraftContent(auto.cves(), auto.products(), stored.acks());
+		// 기준 규칙 버전(base_rules_version)은 웹 계정이 바꿀 수 없는 열이라 그대로 둔다(판의 rules_version이 새 규칙을 가리킨다).
+		draftMapper.updateDraft(revisionId, new JsonbValue(jsonMapper.writeValueAsString(fresh)), actor.userId());
+		// 편집본이 새 후보와 같아졌으므로 이전 다시 추출이 남긴 "후보 바뀜" 표시가 있으면 지운다.
+		draftMapper.clearCandidateChanged(revisionId);
+		int linked = (int) fresh.products().stream().filter(p -> p.productId() != null).count();
+		return new RerunOutcome(result, true, fresh.products().size(), linked);
+	}
+
+	/** 저장된 편집본이 지금 자동 후보로 만든 편집본과 같은지([확인함] 표시는 비교하지 않는다). 다시 추출 전에 부른다. */
+	private boolean untouched(UUID revisionId, DraftContent stored) {
+		DraftContent auto = autoContent(revisionId);
+		return auto.cves().equals(stored.cves()) && auto.products().equals(stored.products());
+	}
+
+	private void auditRerun(ActorContext actor, UUID revisionId, RerunOutcome outcome) {
+		auditService.record(actor.audit(AuditEntry.builder(AuditAction.ADVISORY_EXTRACT,
+				AuditObjectType.ADVISORY_REVISION, AuditOutcome.SUCCESS))
+				.objectId(revisionId)
+				.detail(extractionAuditDetail(outcome.result(), true, outcome.draftRefreshed()))
+				.build());
+	}
+
+	// ------------------------------------------------------------------ 내부: 자동 편집본(D-067)
+
+	record DraftStats(boolean created, int productRows, int productLinked) {
+
+		static final DraftStats NONE = new DraftStats(false, 0, 0);
+	}
+
+	/**
+	 * 1판 초안에 편집본이 없으면 자동 후보로 만든다. 표준 제품은 이름이 하나로만 맞을 때만 연결한다(여럿이면 비움).
+	 * 이미 있거나 초안이 아니거나 재수신 연결 행이면 아무것도 하지 않는다(편집본은 덮어쓰지 않는다).
+	 */
+	private DraftStats createDraft(UUID receiptId, ActorContext actor) {
+		AdvisoryRevisionRow revision = extractionMapper.selectRevisionByReceipt(receiptId);
+		if (revision == null || revision.getRevNo() != 1 || !"DRAFT".equals(revision.getStatus())
+				|| revision.isLinked() || draftMapper.selectDraft(revision.getId()) != null) {
+			return DraftStats.NONE;
+		}
+		DraftContent content = autoContent(revision.getId());
+		draftMapper.insertDraft(revision.getId(), new JsonbValue(jsonMapper.writeValueAsString(content)),
+				revision.getRulesVersion(), actor.userId());
+		if (draftMapper.touchDraft(revision.getId(), revision.getRowVersion(), null, null, actor.userId()) != 1) {
+			throw new BusinessException(ErrorCode.REVISION_CONFLICT, "auto draft create lost");
+		}
+		int linked = (int) content.products().stream().filter(p -> p.productId() != null).count();
+		return new DraftStats(true, content.products().size(), linked);
+	}
+
+	/** 지금 자동 후보로 만든 편집본(정리한 값). 표준 제품은 이름이 하나로만 맞을 때만 연결한다. */
+	private DraftContent autoContent(UUID revisionId) {
+		List<CveView> cves = extractionMapper.selectCveCandidates(revisionId).stream()
+				.map(row -> new CveView(row.getCveId(), row.getOccurrences(), row.getFirstLine()))
+				.toList();
+		List<CandidateView> candidates = extractionMapper.selectAffectedCandidates(revisionId).stream()
+				.map(this::toCandidate)
+				.toList();
+		return DraftRules.normalize(DraftRules.fromCandidates(cves, candidates, productService::uniqueActiveMatch));
+	}
+
+	private DraftContent readDraft(JsonbValue value) {
+		if (value == null) {
+			return null;
+		}
+		try {
+			return DraftRules.normalize(jsonMapper.readValue(value.json(), DraftContent.class));
+		} catch (JacksonException e) {
+			log.warn("Stored advisory draft could not be read for review list");
+			return null;
+		}
 	}
 
 	// ------------------------------------------------------------------ 내부: 등록
@@ -295,11 +509,11 @@ public class AdvisoryReviewService {
 				same, ExtractionModels.RULES_VERSION);
 	}
 
-	private static ReviewItem toItem(ReviewListRow row) {
+	private static ReviewItem toItem(ReviewListRow row, FlagSummary flags) {
 		return new ReviewItem(row.getReceiptId(), row.getBatchId(), row.getReportMonth(), row.getSheetName(),
 				row.getRowNo(), row.getReceiptStatus(), row.getTitle(), row.getSource(), row.getRevisionId(),
 				row.getRevisionStatus(), row.getCveCount(), row.getCandidateCount(), row.getAttachmentOnly(),
-				row.getExtractedAt(), row.getRevNo(), Boolean.TRUE.equals(row.getLinked()));
+				row.getExtractedAt(), row.getRevNo(), Boolean.TRUE.equals(row.getLinked()), row.getRowVersion(), flags);
 	}
 
 	private ReceiptView toReceipt(ReviewReceiptRow row) {
@@ -363,9 +577,15 @@ public class AdvisoryReviewService {
 	 * {@code truncated}는 AuditDetail이 "detail 자체가 잘림" 표시로 예약한 키라 상한 초과는 {@code limitExceeded}로 남긴다.
 	 */
 	static AuditDetail extractionAuditDetail(ExtractionResult result, boolean rerun) {
+		return extractionAuditDetail(result, rerun, false);
+	}
+
+	/** @param draftRefreshed 손대지 않은 편집본을 새 후보로 다시 만들었는지(D-068) */
+	static AuditDetail extractionAuditDetail(ExtractionResult result, boolean rerun, boolean draftRefreshed) {
 		return AuditDetail.builder()
 				.put("rulesVersion", ExtractionModels.RULES_VERSION)
 				.put("rerun", rerun)
+				.put("draftRefreshed", draftRefreshed)
 				.put("cveCount", result.cves().size())
 				.put("candidateCount", result.candidates().size())
 				.put("attachmentOnly", result.attachmentOnly())
@@ -375,7 +595,7 @@ public class AdvisoryReviewService {
 
 	/** 일괄 추출 감사 detail(업로드 단위). */
 	static AuditDetail batchAuditDetail(int extracted, int withCandidates, int attachmentOnly, int withoutCve,
-			boolean more) {
+			boolean more, int drafts, int productLinked, int reextracted, int skippedEdited) {
 		return AuditDetail.builder()
 				.put("rulesVersion", ExtractionModels.RULES_VERSION)
 				.put("extracted", extracted)
@@ -383,6 +603,10 @@ public class AdvisoryReviewService {
 				.put("attachmentOnly", attachmentOnly)
 				.put("withoutCve", withoutCve)
 				.put("more", more)
+				.put("drafts", drafts)
+				.put("productLinked", productLinked)
+				.put("reextracted", reextracted)
+				.put("skippedEdited", skippedEdited)
 				.build();
 	}
 

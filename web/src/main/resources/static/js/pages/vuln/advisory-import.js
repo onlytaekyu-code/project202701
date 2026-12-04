@@ -6,6 +6,12 @@
  * - 같은 파일·같은 기준월이면 서버가 중복으로 기록하고 원래 업로드를 알려 준다(D-039-3).
  * - 409 CONFIRMATION_REQUIRED(같은 파일이 다른 기준월로만 있음)는 확인 대화상자 후 confirmOtherMonth=true로 다시 보낸다.
  * - 분석이 끝난 업로드는 필드 매핑 화면(SCR-03, DEV-01-02)으로 이동할 수 있다(결과 영역 버튼, 최근 업로드 파일명 링크).
+ * - 형식 검사에서 거부된 파일은 서버가 실패(FAILED)로 이력에 남긴다. 오류를 보인 뒤 최근 업로드를 다시 불러온다(D-065).
+ * - 외부 링크·외부 데이터 연결이 있는 파일은 결과에 안내한다(서버는 접속하지 않음, D-066).
+ * - 저장 위치가 없거나 쓸 수 없으면(화면이 서버 상태로 안내) [분석]을 잠근다. 업로드 중 503 STORAGE_UNAVAILABLE이면
+ *   원인 문구와, 관리자에게는 시스템 설정 링크를 보인다.
+ * - 파일은 선택 입력 외에 끌어다 놓기로도 고를 수 있다. 영역 밖에 놓으면 브라우저가 파일을 열지 않게 막는다.
+ * - 파일을 고르고 아직 올리지 않았으면 페이지를 떠나기 전에 확인한다.
  * - 서버·파일 값은 textContent로만 넣는다.
  */
 
@@ -37,6 +43,23 @@ const STATUS_BADGE = {
 	FAILED: "badge--danger",
 	DUPLICATE: "badge--warning",
 };
+/* 서버 WorkbookSummary 통합 문서 경고 */
+const WORKBOOK_WARNINGS = {
+	EXTERNAL_LINKS: "다른 통합 문서를 참조하는 외부 링크나 외부 데이터 연결이 있는 파일입니다. 서버는 수식을 계산하거나 연결을 열지 않으므로 외부에 접속하지 않고, 파일에 저장된 값을 그대로 씁니다. 값이 최신인지 원본에서 확인해 주세요.",
+};
+/* 서버 WorkbookRejectedException.Reason(실패 사유) 짧은 표시명 */
+const FAILURE_LABELS = {
+	NOT_XLSX: "XLSX 아님",
+	ENCRYPTED: "암호 걸림",
+	MACRO_NOT_ALLOWED: "매크로 포함",
+	UNREADABLE: "읽을 수 없음",
+	EMPTY: "내용 없음",
+	TOO_MANY_SHEETS: "시트 수 초과",
+	TOO_MANY_ROWS: "행 수 초과",
+	TOO_MANY_COLUMNS: "열 수 초과",
+	TOO_LARGE: "크기 초과",
+	EMPTY_FILE: "빈 파일",
+};
 /* 서버 AdvisoryField(sub01 §4.1 표준 필드)와 같은 이름·표시명 */
 const FIELD_LABELS = {
 	tenant_name: "기관명",
@@ -66,8 +89,14 @@ const confirmDialogEl = document.getElementById("import-confirm-dialog");
 const confirmMessage = document.getElementById("import-confirm-message");
 const recentBody = document.querySelector("#recent-table tbody");
 const recentState = document.getElementById("recent-state");
+const dropzone = document.getElementById("import-dropzone");
 
 const maxBytes = Number(page.dataset.maxUploadMb || "20") * 1024 * 1024;
+const canAdmin = page.dataset.canAdmin === "true";
+if (page.dataset.storageStatus && page.dataset.storageStatus !== "READY") {
+	submitButton.disabled = true;
+	submitButton.title = "파일 저장 위치가 준비되지 않아 업로드할 수 없습니다.";
+}
 const defaultMonthHint = monthHint.textContent;
 
 let autoFilledMonth = null;
@@ -110,6 +139,61 @@ fileInput.addEventListener("change", () => {
 		setText(monthHint, guess.hasYear
 			? `파일명에서 기준월 ${guess.value}을(를) 찾아 채웠습니다. 맞는지 확인해 주세요.`
 			: `파일명에 연도가 없어 올해(${guess.value.slice(0, 4)}년)로 채웠습니다. 연도를 꼭 확인해 주세요.`);
+	}
+});
+
+/* ------------------------------------------------------------------ 끌어다 놓기 */
+
+/* 영역 밖에 놓은 파일을 브라우저가 열어 입력 중인 내용을 잃지 않게 한다. */
+for (const type of ["dragover", "drop"]) {
+	window.addEventListener(type, (event) => {
+		if (event.dataTransfer && Array.from(event.dataTransfer.types || []).includes("Files")) {
+			event.preventDefault();
+		}
+	});
+}
+
+dropzone.addEventListener("dragenter", (event) => {
+	event.preventDefault();
+	dropzone.classList.add("dropzone--active");
+});
+dropzone.addEventListener("dragover", (event) => {
+	event.preventDefault();
+	if (event.dataTransfer) {
+		event.dataTransfer.dropEffect = "copy";
+	}
+	dropzone.classList.add("dropzone--active");
+});
+dropzone.addEventListener("dragleave", (event) => {
+	if (!dropzone.contains(event.relatedTarget)) {
+		dropzone.classList.remove("dropzone--active");
+	}
+});
+dropzone.addEventListener("drop", (event) => {
+	event.preventDefault();
+	dropzone.classList.remove("dropzone--active");
+	const files = event.dataTransfer ? event.dataTransfer.files : null;
+	if (!files || files.length === 0) {
+		return;
+	}
+	if (files.length > 1) {
+		showFieldErrors(form, [{ field: "file", message: "파일은 한 번에 하나만 올릴 수 있습니다." }]);
+		return;
+	}
+	clearFieldErrors(form);
+	const transfer = new DataTransfer();
+	transfer.items.add(files[0]);
+	fileInput.files = transfer.files;
+	fileInput.dispatchEvent(new Event("change", { bubbles: true }));
+	announce(`파일 ${files[0].name}을(를) 선택했습니다.`);
+});
+
+/* ------------------------------------------------------------------ 떠나기 전 확인 */
+
+/* 파일을 골랐지만 아직 올리지 않았으면 떠나기 전에 확인한다(성공하면 양식을 비우므로 확인하지 않는다). */
+window.addEventListener("beforeunload", (event) => {
+	if (fileInput.files && fileInput.files.length > 0) {
+		event.preventDefault();
 	}
 });
 
@@ -205,6 +289,10 @@ form.addEventListener("submit", (event) => {
 			loadRecent();
 		} catch (error) {
 			handleError(error);
+			if (error.status === 400 && error.fieldErrors.some((item) => item.field === "file" && FAILURE_LABELS[item.code])) {
+				// 형식 검사에서 거부된 파일은 실패 기록으로 남으므로 최근 업로드를 다시 불러온다.
+				loadRecent();
+			}
 		}
 	});
 });
@@ -215,7 +303,11 @@ function handleError(error) {
 		return;
 	}
 	if (error.code === "STORAGE_UNAVAILABLE") {
-		showAlert(error.message, "danger", error.traceId);
+		const reason = error.fieldErrors.find((item) => item.field === "storage");
+		showAlert(reason ? reason.message : error.message, "danger", error.traceId);
+		if (canAdmin) {
+			alertBox.append(el("p", {}, el("a", { href: `${contextPath()}/admin/settings` }, "시스템 설정에서 저장 위치 지정하기")));
+		}
 		return;
 	}
 	if (error.status === 413) {
@@ -282,6 +374,15 @@ function renderResult(result) {
 	} else if (result.replayed) {
 		resultNotice.className = "alert alert--info";
 		resultNotice.append(el("p", {}, "같은 요청이 이미 처리되어 이전 결과를 표시합니다."));
+		resultNotice.hidden = false;
+	}
+	if (batch.status !== "DUPLICATE" && (result.warnings || []).length > 0) {
+		if (resultNotice.hidden) {
+			resultNotice.className = "alert alert--warning";
+		}
+		for (const code of result.warnings) {
+			resultNotice.append(el("p", {}, WORKBOOK_WARNINGS[code] || code));
+		}
 		resultNotice.hidden = false;
 	}
 
@@ -362,7 +463,9 @@ async function loadRecent() {
 				el("td", { className: "cell-wrap" }, MAPPABLE.has(item.status)
 					? el("a", { href: mappingPath(item.id) }, item.originalFilename) : item.originalFilename),
 				el("td", {}, item.reportMonth),
-				el("td", {}, statusBadge(item.status)),
+				el("td", {}, statusBadge(item.status), item.status === "FAILED" && item.failureReason
+					? el("span", { className: "cell-muted" }, " " + (FAILURE_LABELS[item.failureReason] || item.failureReason))
+					: null),
 				el("td", { className: "num" }, formatSize(item.fileSize)),
 				el("td", {}, item.createdBy)));
 		}

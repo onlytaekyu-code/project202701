@@ -20,6 +20,8 @@ public class UploadBatchWrite {
 	private String status;
 	private UUID duplicateOf;
 	private String note;
+	/** FAILED일 때 파일 거부 사유 코드(V014). */
+	private String failureReason;
 	private JsonbValue sheetSummary;
 	private String requestKey;
 	private UUID actorId;
@@ -134,6 +136,14 @@ public class UploadBatchWrite {
 
 	public void setActorId(UUID actorId) {
 		this.actorId = actorId;
+	}
+
+	public String getFailureReason() {
+		return failureReason;
+	}
+
+	public void setFailureReason(String failureReason) {
+		this.failureReason = failureReason;
 	}
 
 }

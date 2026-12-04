@@ -8,6 +8,8 @@
   - 추출 결과는 자동 후보이며 판정에 쓰지 않는다. 승인한 편집본만 점검 규칙이 된다.
   - data-can-approve는 관리자에게 요청 목록 링크를 보일지 정하는 표시용이며 실제 권한은 API가 검사한다.
   - 조건 오류는 입력 영역과 분리한 오류 상자에 모은다. 서버 값은 스크립트가 textContent로만 넣는다.
+  - 판정(D-067, D-068): 목록의 판정 칩(입력 필요·확인·저장 가능)과 편집 탭의 "확인할 것" 목록은 서버가 계산한다.
+    입력 필요·확인하지 않은 확인 필요가 남으면 검토 완료 저장이 막힌다(서버도 다시 검사). 일괄 처리는 건별 결과를 보인다.
 --%>
 <!DOCTYPE html>
 <html lang="ko">
@@ -69,6 +71,23 @@
 				</div>
 			</div>
 
+			<div id="review-bulk-bar" class="toolbar bulk-bar" aria-label="선택한 공지 일괄 처리">
+				<div class="toolbar__group">
+					<span id="review-bulk-count" role="status">선택 0건</span>
+					<button type="button" id="review-select-ready" class="button button--secondary button--small">저장 가능 건 모두 선택</button>
+					<label class="checkbox-field"><input type="checkbox" id="review-only-issues"> 문제 있는 건만 보기(이 페이지)</label>
+				</div>
+				<div class="toolbar__group bulk-bar__actions">
+					<label class="visually-hidden" for="review-bulk-note">공통 검토 의견 또는 보류 사유</label>
+					<input id="review-bulk-note" type="text" class="input" maxlength="1000" autocomplete="off"
+						placeholder="공통 검토 의견·보류 사유 (필수)">
+					<button type="button" id="review-bulk-submit" class="button button--primary" disabled>선택 건 검토 완료 저장</button>
+					<button type="button" id="review-bulk-defer" class="button button--secondary" disabled>선택 건 보류</button>
+				</div>
+			</div>
+			<p id="review-page-verdicts" class="bulk-bar__summary"></p>
+			<div id="review-bulk-result" class="alert" role="status" tabindex="-1" hidden></div>
+
 			<div class="review-layout">
 				<section class="review-layout__list" aria-label="공지 목록">
 					<div class="result-meta">
@@ -86,6 +105,8 @@
 						<table class="table" id="review-table" aria-describedby="review-result-count">
 							<thead>
 								<tr>
+									<th scope="col" class="col-check"><span class="visually-hidden">선택</span></th>
+									<th scope="col">판정</th>
 									<th scope="col">기준월·행</th>
 									<th scope="col">제목</th>
 									<th scope="col">출처</th>
@@ -161,6 +182,11 @@
 							<div id="draft-body" hidden>
 								<dl id="draft-status" class="info-list"></dl>
 								<div id="draft-notices"></div>
+								<section id="draft-flags" class="flag-panel" aria-labelledby="draft-flags-title" hidden>
+									<h3 id="draft-flags-title" class="flag-panel__title"></h3>
+									<ul class="flag-list"></ul>
+									<p id="draft-flags-stale" class="form-hint" hidden>고친 내용은 [작업 내용 보관] 또는 [검토 완료 저장]을 누르면 다시 판정합니다.</p>
+								</section>
 								<div id="draft-errors" class="error-summary" role="alert" tabindex="-1" hidden></div>
 								<form id="draft-form" class="form" novalidate>
 									<div class="form-grid">
@@ -172,7 +198,7 @@
 										<div class="form-field form-field--wide">
 											<label class="form-label" for="draft-reviewNote">근거·검토 의견 <span class="required-mark" aria-hidden="true">*</span></label>
 											<textarea id="draft-reviewNote" name="reviewNote" class="textarea" rows="3" maxlength="2000" data-path="reviewNote"></textarea>
-											<p class="form-hint">검토 요청·승인 때 필수입니다. 원문 근거와 판단 이유를 적습니다.</p>
+											<p class="form-hint">검토 완료 저장·승인 때 필수입니다. 원문 근거와 판단 이유를 적습니다.</p>
 										</div>
 									</div>
 									<h3 class="card__subtitle">CVE</h3>
@@ -195,7 +221,7 @@
 										<button type="button" class="button button--secondary button--small" data-draft="add-cve">CVE 추가</button>
 									</div>
 									<h3 class="card__subtitle">영향 제품</h3>
-									<p class="form-hint">행마다 표준 제품을 연결하고, 영향 버전 조건(여럿이면 OR) 또는 설정 확인 필요를 지정합니다. 계열 추정·확인 필요 표시는 확인해야 승인할 수 있습니다. 해결 버전은 원문 근거가 있을 때만 적습니다.</p>
+									<p class="form-hint">행마다 표준 제품을 연결하고, 영향 버전 조건(여럿이면 OR) 또는 설정 확인 필요(원문에 버전이 없을 때도)를 지정합니다. CVE가 있는 공지는 제품 행 없이 저장할 수 없습니다. 계열 추정·확인 필요 표시는 확인해야 승인할 수 있습니다. 해결 버전은 원문 근거가 있을 때만 적습니다.</p>
 									<div id="draft-products"></div>
 									<div class="form-actions draft-edit-only">
 										<button type="button" class="button button--secondary button--small" data-draft="add-product">제품 행 추가</button>
@@ -204,6 +230,7 @@
 								<div id="draft-conflicts"></div>
 								<div id="draft-linked"></div>
 							</div>
+							<p id="draft-save-hint" class="save-hint" role="status" hidden></p>
 							<div id="draft-actions" class="form-actions sticky-actions"></div>
 						</div>
 
@@ -274,7 +301,7 @@
 			</div>
 			<div class="dialog__body">
 				<p>이 공지의 자동 추출 후보(CVE·영향 제품)를 현재 추출 규칙으로 다시 만듭니다.</p>
-				<p class="form-hint">초안 상태에서만 다시 추출할 수 있습니다. 원문은 바뀌지 않습니다.</p>
+				<p class="form-hint">초안 상태에서만 다시 추출할 수 있습니다. 원문은 바뀌지 않습니다. 편집본을 고치지 않았으면 새 후보로 편집본을 다시 만들고, 고쳤으면 편집본은 그대로 두고 "자동 후보가 바뀜"을 표시합니다.</p>
 			</div>
 			<div class="dialog__footer">
 				<button type="button" class="button button--secondary" data-confirm="cancel" data-autofocus>취소</button>
@@ -287,8 +314,8 @@
 				<h2 id="batch-title" class="dialog__title">일괄 추출</h2>
 			</div>
 			<div class="dialog__body">
-				<p>이 업로드에서 아직 추출하지 않은 공지(정상·후보 행)를 모두 공지로 등록하고 후보를 추출합니다.</p>
-				<p class="form-hint">이미 추출한 공지는 건너뜁니다. 제외 행은 등록하지 않습니다.</p>
+				<p>이 업로드에서 아직 추출하지 않은 공지(정상·후보 행)를 모두 공지로 등록하고 후보를 추출합니다. 편집본도 함께 만들고, 이름이 하나로만 맞는 표준 제품은 미리 연결합니다.</p>
+				<p class="form-hint">이미 추출한 공지는 건너뛰고, 편집본이 없는 초안은 편집본만 만듭니다. 이전 추출 규칙으로 만든 초안 중 편집하지 않은 것은 새 규칙으로 다시 추출해 편집본을 새로 만듭니다. 편집한 편집본은 바꾸지 않습니다. 제외 행은 등록하지 않습니다. 행이 많으면 끝날 때까지 나눠서 처리합니다.</p>
 			</div>
 			<div class="dialog__footer">
 				<button type="button" class="button button--secondary" data-confirm="cancel" data-autofocus>취소</button>

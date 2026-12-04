@@ -67,7 +67,7 @@
 
 			<section id="receipt-card" class="card" aria-labelledby="receipt-title" hidden>
 				<h2 id="receipt-title" class="card__title">수신 행</h2>
-				<p class="form-hint">적재한 행의 처리 결과입니다. 내용은 앞부분만 보입니다. 빈 행은 수신 행을 만들지 않고 건수만 셉니다.</p>
+				<p class="form-hint">적재한 행의 처리 결과입니다. 내용은 앞부분만 보이며 '보기'로 표준 필드 전체와 원본 셀(매핑하지 않은 열 포함)을 볼 수 있습니다. 빈 행은 수신 행을 만들지 않고 건수만 셉니다.</p>
 				<div class="filter-bar">
 					<div class="form-field">
 						<label class="form-label" for="receipt-filter">표시</label>
@@ -94,6 +94,7 @@
 								<th scope="col">내용(앞부분)</th>
 								<th scope="col">등록일</th>
 								<th scope="col">경고·사유</th>
+								<th scope="col"><span class="visually-hidden">원본 행 보기</span></th>
 							</tr>
 						</thead>
 						<tbody></tbody>
@@ -107,6 +108,39 @@
 				</nav>
 			</section>
 		</div>
+
+		<dialog id="receipt-dialog" class="dialog dialog--wide" aria-labelledby="receipt-dialog-title">
+			<div class="dialog__header">
+				<h2 id="receipt-dialog-title" class="dialog__title">수신 행</h2>
+			</div>
+			<div class="dialog__body">
+				<div id="receipt-dialog-state" class="state" hidden></div>
+				<div id="receipt-dialog-content" hidden>
+					<p id="receipt-dialog-summary"></p>
+					<h3 class="card__subtitle">표준 필드</h3>
+					<dl id="receipt-dialog-fields" class="info-list"></dl>
+					<h3 class="card__subtitle">원본 셀(매핑하지 않은 열 포함)</h3>
+					<div class="table-wrap table-wrap--auto">
+						<table class="table" id="receipt-dialog-cells">
+							<caption class="visually-hidden">원본 셀</caption>
+							<thead>
+								<tr>
+									<th scope="col">열</th>
+									<th scope="col">매핑 필드</th>
+									<th scope="col">표시값</th>
+									<th scope="col">유형</th>
+									<th scope="col">원래 값·수식</th>
+								</tr>
+							</thead>
+							<tbody></tbody>
+						</table>
+					</div>
+				</div>
+			</div>
+			<div class="dialog__footer">
+				<button type="button" class="button button--secondary" data-dialog-close data-autofocus>닫기</button>
+			</div>
+		</dialog>
 <c:set var="pageScript" value="/js/pages/vuln/advisory-history-detail.js"/>
 <%@ include file="/WEB-INF/jsp/layout/app-bottom.jspf" %>
 </html>

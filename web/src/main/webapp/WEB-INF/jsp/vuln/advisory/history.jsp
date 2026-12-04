@@ -35,7 +35,6 @@
 					<select id="filter-status" name="status" class="select">
 						<option value="">전체</option>
 						<option value="RECEIVED">분석 완료</option>
-						<option value="MAPPED">매핑 완료</option>
 						<option value="PREVIEWED">미리보기 완료</option>
 						<option value="COMMITTED">적재 완료</option>
 						<option value="DUPLICATE">중복</option>
@@ -61,6 +60,17 @@
 			<div class="result-meta">
 				<span><span id="history-result-count" role="status"></span> <span id="history-result-asof"></span></span>
 				<span>
+					<label for="history-sort">정렬</label>
+					<select id="history-sort" class="select select--inline">
+						<option value="createdAt,desc">등록일 최신순</option>
+						<option value="createdAt,asc">등록일 오래된순</option>
+						<option value="reportMonth,desc">기준월 최신순</option>
+						<option value="reportMonth,asc">기준월 오래된순</option>
+						<option value="filename,asc">파일명 오름차순</option>
+						<option value="filename,desc">파일명 내림차순</option>
+						<option value="committedAt,desc">적재일 최신순</option>
+						<option value="committedAt,asc">적재일 오래된순</option>
+					</select>
 					<label for="history-page-size">페이지당</label>
 					<select id="history-page-size" class="select select--inline">
 						<option value="20">20행</option>

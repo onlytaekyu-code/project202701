@@ -20,6 +20,13 @@ public interface AdvisoryExtractionMapper {
 	/** 업로드의 추출 대상(정상·후보) 수신 행 중 아직 공지로 등록하지 않은 행(행 번호 순, 최대 limit). */
 	List<UUID> selectUnextractedReceiptIds(@Param("batchId") UUID batchId, @Param("limit") int limit);
 
+	/** 자동 편집본이 없는 1판 초안의 수신 행(D-067). */
+	List<UUID> selectReceiptIdsWithoutDraft(@Param("batchId") UUID batchId, @Param("limit") int limit);
+
+	/** 지금과 다른 추출 규칙 버전으로 추출한 1판 초안의 수신 행(D-068, 일괄 추출이 다시 추출한다). */
+	List<UUID> selectOutdatedDraftReceiptIds(@Param("batchId") UUID batchId, @Param("rulesVersion") String rulesVersion,
+			@Param("limit") int limit);
+
 	/** 같은 출처·제목(앞뒤 공백·대소문자 무시)의 다른 수신 행. 적재 완료 업로드의 정상·후보 행만. */
 	List<SameAdvisoryRow> selectSameAdvisoryCandidates(@Param("receiptId") UUID receiptId,
 			@Param("title") String title, @Param("source") String source, @Param("limit") int limit);

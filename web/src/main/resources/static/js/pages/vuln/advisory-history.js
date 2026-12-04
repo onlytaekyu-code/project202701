@@ -1,6 +1,8 @@
 /*
  * sub01 SCR-06 공지 업로드 이력 목록(DEV-01-03).
- * - GET /api/v1/advisory-imports(from, to, reportMonth, status, q, source, page, size). 조건은 URL에 유지한다(뒤로 가기 복원).
+ * - GET /api/v1/advisory-imports(from, to, reportMonth, status, q, source, page, size, sort). 조건은 URL에 유지한다(뒤로 가기 복원).
+ * - 정렬: 등록일·기준월·파일명·적재일 오름/내림(기본 등록일 최신순). 바꾸면 1페이지로 돌아간다.
+ * - 실패(FAILED) 업로드는 실패 사유를 상태 옆에 보인다(D-065).
  * - 화면 페이지는 1부터, API는 0부터 센다. 값 검증은 서버가 다시 한다.
  * - 조건 오류(서버 400, 주소의 잘못된 페이지 크기)는 입력 영역과 분리한 오류 상자에 모아 보이고
  *   틀린 칸은 테두리로만 표시한다(입력 줄 배치를 바꾸지 않음).
@@ -26,6 +28,21 @@ const FIELD_LABELS = {
 	source: "출처",
 	page: "페이지",
 	size: "페이지 크기",
+	sort: "정렬",
+};
+const DEFAULT_SORT = "createdAt,desc";
+/* 서버 WorkbookRejectedException.Reason(실패 사유) 짧은 표시명 */
+const FAILURE_LABELS = {
+	NOT_XLSX: "XLSX 아님",
+	ENCRYPTED: "암호 걸림",
+	MACRO_NOT_ALLOWED: "매크로 포함",
+	UNREADABLE: "읽을 수 없음",
+	EMPTY: "내용 없음",
+	TOO_MANY_SHEETS: "시트 수 초과",
+	TOO_MANY_ROWS: "행 수 초과",
+	TOO_MANY_COLUMNS: "열 수 초과",
+	TOO_LARGE: "크기 초과",
+	EMPTY_FILE: "빈 파일",
 };
 
 const STATUS_LABELS = {
@@ -52,6 +69,7 @@ if (page) {
 	const form = document.getElementById("history-filter");
 	const resetButton = document.getElementById("history-filter-reset");
 	const sizeSelect = document.getElementById("history-page-size");
+	const sortSelect = document.getElementById("history-sort");
 	const table = document.getElementById("history-table");
 	const tbody = document.getElementById("history-tbody");
 	const stateBox = document.getElementById("history-state");
@@ -74,6 +92,11 @@ if (page) {
 			}
 		}
 		sizeSelect.value = String(state.size);
+		sortSelect.value = state.sort || DEFAULT_SORT;
+		if (sortSelect.value === "") {
+			// 주소에 허용하지 않은 정렬이 있으면 선택 상자는 기본값으로 두고 서버 오류로 알린다.
+			sortSelect.value = DEFAULT_SORT;
+		}
 	}
 
 	function readForm() {
@@ -93,7 +116,7 @@ if (page) {
 			return;
 		}
 		showLoading();
-		const query = { page: state.page - 1, size: state.size };
+		const query = { page: state.page - 1, size: state.size, sort: state.sort };
 		for (const key of FILTER_KEYS) {
 			query[key] = state[key];
 		}
@@ -198,7 +221,7 @@ if (page) {
 	}
 
 	function clearQueryErrors() {
-		for (const input of [...form.querySelectorAll('[aria-invalid="true"]'), sizeSelect]) {
+		for (const input of [...form.querySelectorAll('[aria-invalid="true"]'), sizeSelect, sortSelect]) {
 			input.removeAttribute("aria-invalid");
 		}
 		clear(queryError);
@@ -208,6 +231,9 @@ if (page) {
 	function fieldInput(field) {
 		if (field === "size") {
 			return sizeSelect;
+		}
+		if (field === "sort") {
+			return sortSelect;
 		}
 		return field && FILTER_KEYS.includes(field) ? form.elements.namedItem(field) : null;
 	}
@@ -250,7 +276,10 @@ if (page) {
 			el("td", {}, formatDateTime(batch.createdAt)),
 			el("td", { className: "cell-wrap" }, el("a", { href: detailUrl }, batch.originalFilename || "(파일명 없음)")),
 			el("td", {}, batch.reportMonth),
-			el("td", {}, el("span", { className: "badge " + (STATUS_BADGE[batch.status] || "") }, status)),
+			el("td", {}, el("span", { className: "badge " + (STATUS_BADGE[batch.status] || "") }, status),
+				batch.status === "FAILED" && batch.failureReason
+					? el("span", { className: "cell-muted" }, " " + (FAILURE_LABELS[batch.failureReason] || batch.failureReason))
+					: null),
 			countCell(counts && counts.dataRows),
 			countCell(counts && counts.received),
 			countCell(counts && counts.candidate),
@@ -272,6 +301,10 @@ if (page) {
 		load();
 	});
 	resetButton.addEventListener("click", resetFilters);
+	sortSelect.addEventListener("change", () => {
+		state = urlState.applyFilters(state, { sort: sortSelect.value === DEFAULT_SORT ? "" : sortSelect.value });
+		load();
+	});
 	sizeSelect.addEventListener("change", () => {
 		state = urlState.applyFilters(state, { size: Number.parseInt(sizeSelect.value, 10) });
 		load();

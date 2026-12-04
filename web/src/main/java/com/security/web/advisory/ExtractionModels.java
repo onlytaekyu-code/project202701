@@ -9,7 +9,7 @@ import java.util.Set;
 public final class ExtractionModels {
 
 	/** 추출 규칙 버전. 규칙(정규식·문구 해석)을 바꾸면 올린다. 후보마다 기록해 어느 규칙으로 만든 후보인지 남긴다. */
-	public static final String RULES_VERSION = "2026.12-1";
+	public static final String RULES_VERSION = "2026.12-2";
 
 	private ExtractionModels() {
 	}

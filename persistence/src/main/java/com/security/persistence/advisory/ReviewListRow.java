@@ -3,6 +3,8 @@ package com.security.persistence.advisory;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 
+import com.security.persistence.type.JsonbValue;
+
 /**
  * 추출 검토 목록 행(SCR-04 왼쪽): 수신 행과 공지 판 요약. 제목·출처는 앞부분만 읽는다.
  */
@@ -26,6 +28,71 @@ public class ReviewListRow {
 	private Integer revNo;
 	/** 재수신으로 다른 공지에 연결됨(D-052-2) */
 	private Boolean linked;
+	private Integer rowVersion;
+	private Boolean truncated;
+	private Boolean affectedSection;
+	private Boolean candidateChanged;
+	private String sourceInput;
+	/** 원문에 출처가 없음 */
+	private Boolean sourceMissing;
+	/** 진행 중인 판의 편집본(판정 표시용, D-067). 없거나 진행 중이 아니면 null */
+	private JsonbValue draftContent;
+
+	public Integer getRowVersion() {
+		return rowVersion;
+	}
+
+	public void setRowVersion(Integer rowVersion) {
+		this.rowVersion = rowVersion;
+	}
+
+	public Boolean getTruncated() {
+		return truncated;
+	}
+
+	public void setTruncated(Boolean truncated) {
+		this.truncated = truncated;
+	}
+
+	public Boolean getAffectedSection() {
+		return affectedSection;
+	}
+
+	public void setAffectedSection(Boolean affectedSection) {
+		this.affectedSection = affectedSection;
+	}
+
+	public Boolean getCandidateChanged() {
+		return candidateChanged;
+	}
+
+	public void setCandidateChanged(Boolean candidateChanged) {
+		this.candidateChanged = candidateChanged;
+	}
+
+	public String getSourceInput() {
+		return sourceInput;
+	}
+
+	public void setSourceInput(String sourceInput) {
+		this.sourceInput = sourceInput;
+	}
+
+	public Boolean getSourceMissing() {
+		return sourceMissing;
+	}
+
+	public void setSourceMissing(Boolean sourceMissing) {
+		this.sourceMissing = sourceMissing;
+	}
+
+	public JsonbValue getDraftContent() {
+		return draftContent;
+	}
+
+	public void setDraftContent(JsonbValue draftContent) {
+		this.draftContent = draftContent;
+	}
 
 	public UUID getReceiptId() {
 		return receiptId;

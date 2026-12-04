@@ -227,6 +227,127 @@ class AdvisoryExtractorTest {
 		assertThat(outside.candidates()).isEmpty();
 	}
 
+	// ------------------------------------------------------------------ 2026.12-2 형식
+
+	@Test
+	void labelOnItsOwnLineTakesValueFromNextLines() {
+		ExtractionResult result = AdvisoryExtractor.extract(lines(
+				"□ 개요",
+				" o 예제재단은 보안 업데이트 발표",
+				"□ 영향을 받는 제품 및 해결 방안",
+				" o 취약점\t",
+				"  - CVE-2031-6001",
+				"",
+				" o 제품명\t",
+				"  - Example Server",
+				" o 영향받는 버전\t",
+				"  - 4.2.0 미만 / 4.1.8 미만",
+				" o 해결 버전\t",
+				"  - 4.2.0 / 4.1.8",
+				"",
+				" o 취약점\t",
+				"  - CVE-2031-6002",
+				" o 제품명\t",
+				"  - Example Agent",
+				" o 영향받는 버전\t",
+				"  - 2.0 이하",
+				"  - 1.5 이하",
+				"□ 참고사이트"));
+
+		assertThat(result.candidates()).hasSize(2);
+		AffectedCandidate first = result.candidates().get(0);
+		assertThat(first.entry().cveId()).isEqualTo("CVE-2031-6001");
+		assertThat(first.entry().product()).isEqualTo("Example Server");
+		assertThat(first.entry().affected()).isEqualTo("4.2.0 미만 / 4.1.8 미만");
+		assertThat(first.entry().lineNo()).isEqualTo(10);
+		assertThat(first.conditions()).extracting(VersionCondition::upper).containsExactly("4.2.0", "4.1.8");
+		assertThat(first.conditions()).allSatisfy(c -> assertThat(c.flags()).contains(ConditionFlag.BRANCH_ESTIMATED));
+		AffectedCandidate second = result.candidates().get(1);
+		assertThat(second.entry().cveId()).isEqualTo("CVE-2031-6002");
+		assertThat(second.entry().product()).isEqualTo("Example Agent");
+		assertThat(second.entry().affected()).isEqualTo("2.0 이하, 1.5 이하");
+		assertThat(second.conditions()).hasSize(2);
+	}
+
+	@Test
+	void nonBreakingSpacesAreTreatedAsSpaces() {
+		ExtractionResult result = AdvisoryExtractor.extract(lines(
+				"□ 영향받는 제품 및 버전",
+				"\u00a0ㅇ 제품명 : 예제 뷰어\u200b",
+				"\u00a0ㅇ 영향받는 버전 : 3.2",
+				"\u00a0ㅇ 해결된 버전 : 3.3"));
+
+		assertThat(result.candidates()).hasSize(1);
+		assertThat(result.candidates().get(0).entry().product()).isEqualTo("예제 뷰어");
+		assertThat(result.candidates().get(0).conditions().get(0).exact()).isEqualTo("3.2");
+	}
+
+	@Test
+	void severalKeyValuesOnOneLineAreSplit() {
+		ExtractionResult result = AdvisoryExtractor.extract(lines(
+				"□ 영향받는 제품 및 해결 방안",
+				"- 취약점 : CVE-2031-6003 / - 제품명 : Sample Proxy / - 영향받는 버전 : 1.4.2 미만 / - 해결 버전 : 1.4.2 이상"));
+
+		assertThat(result.candidates()).hasSize(1);
+		AffectedCandidate candidate = result.candidates().get(0);
+		assertThat(candidate.entry().cveId()).isEqualTo("CVE-2031-6003");
+		assertThat(candidate.entry().product()).isEqualTo("Sample Proxy");
+		assertThat(candidate.entry().affected()).isEqualTo("1.4.2 미만");
+		assertThat(candidate.fixedVersion()).isEqualTo("1.4.2");
+		assertThat(candidate.entry().lineNo()).isEqualTo(2);
+	}
+
+	@Test
+	void slashInsideProductValueKeepsLineAsOneKeyValue() {
+		ExtractionResult result = AdvisoryExtractor.extract(lines(
+				"□ 영향받는 제품",
+				"제품명 : Sample Suite CE / EE",
+				"영향받는 버전 : 9.1 미만"));
+
+		assertThat(result.candidates()).hasSize(1);
+		assertThat(result.candidates().get(0).entry().product()).isEqualTo("Sample Suite CE / EE");
+	}
+
+	@Test
+	void versionTableWithoutProductColumnInheritsProduct() {
+		ExtractionResult result = AdvisoryExtractor.extract(lines(
+				"□ 영향을 받는 제품 및 해결 방안",
+				"취약점 : CVE-2031-6004",
+				"",
+				"제품명 : Sample DB 15",
+				"영향받는 버전 / 해결 버전",
+				"15.8.1 미만 / 15.8.1 이상",
+				"15.7.9 미만 / 15.7.9 이상",
+				"",
+				"제품명 : Sample DB 14",
+				"영향받는 버전 / 해결 버전",
+				"14.9.3 미만 / 14.9.3 이상",
+				"□ 참고사이트"));
+
+		assertThat(result.candidates()).extracting(c -> c.entry().product())
+				.containsExactly("Sample DB 15", "Sample DB 15", "Sample DB 14");
+		// 취약점은 제품을 이어받는 행에만 따라간다. 새 제품 묶음은 CVE가 없으면 공지의 모든 CVE를 적용 CVE로 쓴다.
+		assertThat(result.candidates()).extracting(c -> c.entry().cveId())
+				.containsExactly("CVE-2031-6004", "CVE-2031-6004", null);
+		assertThat(result.candidates()).extracting(AffectedCandidate::fixedVersion)
+				.containsExactly("15.8.1", "15.7.9", "14.9.3");
+		assertThat(result.candidates().get(1).entry().lineNo()).isEqualTo(7);
+		assertThat(result.candidates().get(1).entry().evidence()).isEqualTo("15.7.9 미만 / 15.7.9 이상");
+	}
+
+	@Test
+	void loneLabelWithoutValueOrProseIsIgnored() {
+		ExtractionResult result = AdvisoryExtractor.extract(lines(
+				"□ 영향받는 제품",
+				" o 제품명",
+				"",
+				"□ 대응방안",
+				" o 영향받는 버전",
+				"□ 참고"));
+
+		assertThat(result.candidates()).isEmpty();
+	}
+
 	// ------------------------------------------------------------------ 첨부·없음
 
 	@Test

@@ -65,6 +65,16 @@ public enum AdvisoryField {
 		return aliases;
 	}
 
+	/** 표준 필드 이름(key)의 필드. 없으면 null. */
+	public static AdvisoryField byKey(String key) {
+		for (AdvisoryField field : values()) {
+			if (field.key.equals(key)) {
+				return field;
+			}
+		}
+		return null;
+	}
+
 	/** 원본 헤더 문자열에 맞는 표준 필드. 없으면 null. */
 	public static AdvisoryField fromHeader(String header) {
 		String key = HeaderText.matchKey(header);

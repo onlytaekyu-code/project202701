@@ -44,13 +44,15 @@ class AdvisoryReviewAuditTest {
 
 	@Test
 	void batchDetailUsesOnlyAllowedKeys() {
-		AuditDetail detail = AdvisoryReviewService.batchAuditDetail(166, 69, 45, 40, false);
+		AuditDetail detail = AdvisoryReviewService.batchAuditDetail(166, 69, 45, 40, false, 0, 0, 3, 1);
 
 		assertThat(detail.values()).containsEntry("extracted", "166")
 				.containsEntry("withCandidates", "69")
 				.containsEntry("attachmentOnly", "45")
 				.containsEntry("withoutCve", "40")
-				.containsEntry("more", "false");
+				.containsEntry("more", "false")
+				.containsEntry("reextracted", "3")
+				.containsEntry("skippedEdited", "1");
 	}
 
 }

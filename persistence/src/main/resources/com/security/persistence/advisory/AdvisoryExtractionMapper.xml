@@ -33,6 +33,40 @@
 		LIMIT #{limit}
 	</select>
 
+	<!--
+		자동 편집본을 아직 만들지 않은 1판 초안(D-067): 자동 편집본 도입 전에 추출한 행. 일괄 추출이 편집본을 채운다.
+		재수신 연결 행은 편집하지 않으므로 뺀다.
+	-->
+	<select id="selectReceiptIdsWithoutDraft" resultType="java.util.UUID" flushCache="true" useCache="false">
+		SELECT r.id
+		FROM app.advisory_receipt r
+		JOIN app.upload_batch b ON b.id = r.batch_id
+		JOIN app.advisory_revision v ON v.receipt_id = r.id
+		WHERE r.batch_id = #{batchId}
+		  AND b.kind = 'ADVISORY' AND b.status = 'COMMITTED'
+		  AND v.rev_no = 1 AND v.status = 'DRAFT' AND v.linked_advisory_id IS NULL
+		  AND NOT EXISTS (SELECT 1 FROM app.advisory_draft d WHERE d.revision_id = v.id)
+		ORDER BY r.sheet_index, r.row_no
+		LIMIT #{limit}
+	</select>
+
+	<!--
+		이전 추출 규칙으로 추출한 1판 초안(D-068). 일괄 추출이 편집본에 손대지 않은 행만 다시 추출한다(고친 편집본은 서비스가 건너뜀).
+	-->
+	<select id="selectOutdatedDraftReceiptIds" resultType="java.util.UUID" flushCache="true" useCache="false">
+		SELECT r.id
+		FROM app.advisory_receipt r
+		JOIN app.upload_batch b ON b.id = r.batch_id
+		JOIN app.advisory_revision v ON v.receipt_id = r.id
+		WHERE r.batch_id = #{batchId}
+		  AND b.kind = 'ADVISORY' AND b.status = 'COMMITTED'
+		  AND r.status IN ('RECEIVED', 'CANDIDATE')
+		  AND v.rev_no = 1 AND v.status = 'DRAFT' AND v.linked_advisory_id IS NULL
+		  AND v.rules_version &lt;&gt; #{rulesVersion}
+		ORDER BY r.sheet_index, r.row_no
+		LIMIT #{limit}
+	</select>
+
 	<!-- 같은 공지 후보는 보여 주기만 한다(D-047-2). 연결은 재수신으로만, 담당자가 고른다(D-052-2). 제목이 없으면 호출하지 않는다. -->
 	<select id="selectSameAdvisoryCandidates" resultType="com.security.persistence.advisory.SameAdvisoryRow">
 		SELECT r.id AS receipt_id, b.report_month, b.original_filename, r.sheet_name, r.row_no, v.status AS revision_status,
@@ -165,7 +199,7 @@
 		LEFT JOIN app.advisory a ON a.origin_receipt_id = r.id
 		LEFT JOIN LATERAL (
 			SELECT x.id, x.rev_no, x.status, x.cve_count, x.candidate_count, x.attachment_only, x.extracted_at,
-			       x.linked_advisory_id
+			       x.linked_advisory_id, x.truncated, x.affected_section, x.candidate_changed, x.source_input, x.row_version
 			FROM app.advisory_revision x
 			WHERE x.advisory_id = a.id
 			ORDER BY x.rev_no DESC
@@ -217,7 +251,12 @@
 		SELECT r.id AS receipt_id, r.batch_id, b.report_month, r.sheet_name, r.row_no, r.status AS receipt_status,
 		       left(r.title, 200) AS title, left(r.source, 100) AS source, v.id AS revision_id, v.status AS revision_status,
 		       v.cve_count, v.candidate_count, v.attachment_only, v.extracted_at, v.rev_no,
-		       (v.linked_advisory_id IS NOT NULL) AS linked
+		       (v.linked_advisory_id IS NOT NULL) AS linked,
+		       v.truncated, v.affected_section, v.candidate_changed, v.source_input, v.row_version,
+		       (r.source IS NULL OR btrim(r.source) = '') AS source_missing,
+		       <!-- 판정 표시(D-067)는 진행 중인 판의 편집본으로 계산한다. 승인·대체·연결 판은 읽지 않는다. -->
+		       CASE WHEN v.status IN ('DRAFT', 'REVIEW_REQUIRED', 'DEFERRED') AND v.linked_advisory_id IS NULL
+		            THEN (SELECT d.content::text FROM app.advisory_draft d WHERE d.revision_id = v.id) END AS draft_content
 		<include refid="reviewFrom"/>
 		ORDER BY b.report_month DESC, b.created_at DESC, r.sheet_index, r.row_no
 		LIMIT #{limit} OFFSET #{offset}

@@ -131,6 +131,53 @@ class ReceiptClassifierTest {
 		assertThat(AdvisoryMappingService.truncate(null, 10)).isNull();
 	}
 
+	@Test
+	void formulaWithoutCachedValueInMappedColumnIsWarnedAndTreatedAsEmpty() {
+		SheetData.Cell noCache = new SheetData.Cell(2, "", "STRING", null, true, false, null, "A1&B1", false);
+		ClassifiedRow row = classify(row(5, cell(1, "가상기관"), noCache, cell(3, "본문")));
+
+		assertThat(row.status()).isEqualTo(ReceiptClassifier.CANDIDATE);
+		assertThat(row.value(AdvisoryField.TITLE)).isNull();
+		assertThat(row.warnings()).contains("TITLE_MISSING", "FORMULA_NO_CACHED_VALUE");
+		ReceiptClassifier.RawCell raw = row.rawCells().get(1);
+		assertThat(raw.x()).isEqualTo("A1&B1");
+		assertThat(raw.k()).isFalse();
+	}
+
+	@Test
+	void rawCellsKeepOriginalValueAndOmitEmptyExtras() throws Exception {
+		SheetData.Cell number = new SheetData.Cell(5, "1,235", "NUMERIC", null, false, false, "1234.5", null, true);
+		ClassifiedRow row = classify(row(5, cell(2, "가상 공지"), cell(3, "본문"), number));
+
+		ReceiptClassifier.RawCell plain = row.rawCells().get(0);
+		ReceiptClassifier.RawCell numeric = row.rawCells().get(2);
+		assertThat(numeric.r()).isEqualTo("1234.5");
+		String json = tools.jackson.databind.json.JsonMapper.builder().build().writeValueAsString(List.of(plain, numeric));
+		assertThat(json).doesNotContain("\"x\"").doesNotContain("\"k\"").contains("\"r\":\"1234.5\"");
+	}
+
+	@Test
+	void hiddenRowAndMappedHiddenColumnAreWarnedButKept() {
+		SheetData.Row hiddenRow = new SheetData.Row(6, List.of(cell(1, "가상기관"), cell(2, "가상 공지"), cell(3, "본문"),
+				cell(9, "숨김 메모")), true);
+
+		ClassifiedRow row = ReceiptClassifier.classify(hiddenRow, MAPPING, HEADER, java.util.Set.of(3, 9));
+
+		assertThat(row.status()).isEqualTo(ReceiptClassifier.RECEIVED);
+		assertThat(row.warnings()).contains("HIDDEN_ROW", "HIDDEN_COLUMN");
+		assertThat(row.rawCells()).filteredOn(raw -> Boolean.TRUE.equals(raw.h()))
+				.extracting(ReceiptClassifier.RawCell::c).containsExactly(3, 9);
+	}
+
+	@Test
+	void unmappedHiddenColumnIsNotWarned() {
+		ClassifiedRow row = ReceiptClassifier.classify(row(6, cell(2, "가상 공지"), cell(3, "본문"), cell(9, "숨김 메모")),
+				MAPPING, HEADER, java.util.Set.of(9));
+
+		assertThat(row.warnings()).doesNotContain("HIDDEN_COLUMN", "HIDDEN_ROW");
+		assertThat(row.rawCells().get(2).h()).isTrue();
+	}
+
 	private static ClassifiedRow classify(SheetData.Row row) {
 		return ReceiptClassifier.classify(row, MAPPING, HEADER);
 	}

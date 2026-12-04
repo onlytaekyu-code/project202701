@@ -39,6 +39,8 @@ import com.security.persistence.audit.AuditService;
 import com.security.persistence.product.ProductRows.ProductRow;
 import com.security.persistence.type.JsonbValue;
 import com.security.web.advisory.AdvisoryReviewModels.ReviewDetail;
+import com.security.web.advisory.DraftFlags.DraftFlag;
+import com.security.web.advisory.DraftFlags.ReviewSignals;
 import com.security.web.advisory.DraftModels.ApprovalContext;
 import com.security.web.advisory.DraftModels.DraftCondition;
 import com.security.web.advisory.DraftModels.DraftContent;
@@ -186,8 +188,9 @@ public class AdvisoryDraftService {
 		if (draftMapper.selectDraft(revisionId) == null) {
 			throw new BusinessException(ErrorCode.STATE_CONFLICT, "draft not created");
 		}
-		DraftContent content = DraftRules.normalize(
-				command.content() == null ? new DraftContent(List.of(), List.of()) : command.content());
+		DraftContent content = DraftRules.retainAcks(DraftRules.normalize(
+				command.content() == null ? new DraftContent(List.of(), List.of()) : command.content()),
+				signals(review, 0));
 		String sourceInput = DraftRules.sourceOverride(command.sourceInput(), review.originSource);
 		String reviewNote = DraftRules.blankToNull(command.reviewNote());
 		List<FieldErrorItem> errors = new ArrayList<>(DraftRules.structureErrors(content, sourceInput, reviewNote));
@@ -210,7 +213,12 @@ public class AdvisoryDraftService {
 
 	// ------------------------------------------------------------------ 상태 전이
 
-	/** 검토 요청: 승인 조건을 미리 확인한다(D-047-7). 후보가 바뀐 뒤 다시 저장하지 않았으면 거부한다. */
+	/**
+	 * 검토 완료 저장(검토 요청, D-047-7, D-067): 승인 검사와 같은 판정({@link DraftRules#computeFlags})을 서버가 다시
+	 * 계산해 승인 불가·확인하지 않은 확인 권장이 남으면 거부한다. 후보가 바뀐 뒤 다시 보관하지 않았으면 거부한다.
+	 * <p>
+	 * {@code command.reason}은 공통 검토 의견이다(일괄 저장). 판에 근거·검토 의견이 없을 때만 넣는다.
+	 */
 	@PreAuthorize("hasRole('OPERATOR')")
 	@Transactional
 	public DraftView submit(UUID revisionId, DecisionCommand command, ActorContext actor) {
@@ -218,16 +226,25 @@ public class AdvisoryDraftService {
 		requireRowVersion(command.expectedRowVersion(), review.rowVersion);
 		requireEditable(review);
 		DraftContent content = requireContent(revisionId);
-		List<FieldErrorItem> errors = new ArrayList<>(approvalCheck(review, content));
-		if (review.candidateChanged) {
-			errors.add(new FieldErrorItem("candidateChanged", "CHANGED",
-					"다시 추출로 자동 후보가 바뀌었습니다. 후보를 비교하고 편집본을 저장한 뒤 검토 요청해 주세요."));
+		String note = review.reviewNote;
+		boolean noteAdded = false;
+		if (DraftRules.isBlank(note) && !DraftRules.isBlank(command.reason())) {
+			note = DraftRules.blankToNull(command.reason());
+			noteAdded = true;
 		}
-		requireNoErrors(errors, "submit rejected");
+		requireNoErrors(approvalCheck(review, content, note), "submit rejected");
+		if (noteAdded) {
+			// 공통 의견을 판에 넣고(row_version + 1) 같은 트랜잭션에서 상태를 바꾼다. 행 잠금은 이미 잡았다.
+			if (draftMapper.touchDraft(revisionId, review.rowVersion, review.sourceInput, note, actor.userId()) != 1) {
+				throw new BusinessException(ErrorCode.REVISION_CONFLICT, "submit note lost");
+			}
+			review = requireRevision(revisionId);
+		}
 		transition(review, List.of(RevisionStatus.DRAFT), RevisionStatus.REVIEW_REQUIRED, true, false, null, null,
 				actor);
 		audit(actor, AuditAction.ADVISORY_SUBMIT, revisionId, AuditDetail.builder()
 				.put("products", content.products().size())
+				.put("commonNote", noteAdded)
 				.build());
 		return buildView(requireRevision(revisionId));
 	}
@@ -289,7 +306,7 @@ public class AdvisoryDraftService {
 			throw new BusinessException(ErrorCode.STATE_CONFLICT, "revision not submitted");
 		}
 		DraftContent content = requireContent(revisionId);
-		requireNoErrors(approvalCheck(review, content), "approve rejected");
+		requireNoErrors(approvalCheck(review, content, review.reviewNote), "approve rejected");
 		String note = DraftRules.blankToNull(command.note());
 		if (note != null && note.length() > MAX_REASON) {
 			throw validation("note", "TOO_LONG", "1000자 이내로 입력해 주세요.");
@@ -555,17 +572,35 @@ public class AdvisoryDraftService {
 
 	// ------------------------------------------------------------------ 내부: 검사
 
-	private List<FieldErrorItem> approvalCheck(ReviewRow review, DraftContent content) {
-		List<FieldErrorItem> errors = new ArrayList<>(
-				DraftRules.structureErrors(content, review.sourceInput, review.reviewNote));
-		if (!errors.isEmpty()) {
-			return errors;
-		}
+	/** 검토 완료 저장·승인 검사(D-067): 판정 표시를 다시 계산해 막는 것만 오류로 돌려준다. */
+	private List<FieldErrorItem> approvalCheck(ReviewRow review, DraftContent content, String reviewNote) {
+		Map<UUID, ProductRef> refs = productRefs(productService.productsByIds(productIds(content)));
+		List<DraftFlag> flags = DraftRules.computeFlags(content, context(review, reviewNote, refs), signals(review, 0));
+		return DraftRules.saveErrors(flags, reviewNote);
+	}
+
+	private static Map<UUID, ProductRef> productRefs(Map<UUID, ProductRow> rows) {
 		Map<UUID, ProductRef> refs = new HashMap<>();
-		productService.productsByIds(productIds(content)).forEach((id, row) -> refs.put(id,
-				new ProductRef(id, row.versionScheme, "ACTIVE".equals(row.status))));
-		return DraftRules.approvalErrors(content, new ApprovalContext("CANDIDATE".equals(review.originReceiptStatus),
-				DraftRules.isBlank(review.originSource), review.sourceInput, review.reviewNote, refs));
+		rows.forEach((id, row) -> refs.put(id, new ProductRef(id, row.versionScheme, "ACTIVE".equals(row.status))));
+		return refs;
+	}
+
+	private static ApprovalContext context(ReviewRow review, String reviewNote, Map<UUID, ProductRef> refs) {
+		return new ApprovalContext("CANDIDATE".equals(review.originReceiptStatus),
+				DraftRules.isBlank(review.originSource), review.sourceInput, reviewNote, refs);
+	}
+
+	/** 추출 표시는 수신 원문에서 추출한 1판에만 적용한다(정정판은 이미 승인을 거친 편집본을 복사한다). */
+	static ReviewSignals signals(ReviewRow review, int conflicts) {
+		boolean first = review.revNo == 1;
+		return new ReviewSignals(review.candidateChanged, first && review.attachmentOnly, first && review.truncated,
+				review.affectedSection, conflicts);
+	}
+
+	private static boolean inProgress(ReviewRow review) {
+		return review.linkedAdvisoryId == null && (RevisionStatus.DRAFT.name().equals(review.status)
+				|| RevisionStatus.REVIEW_REQUIRED.name().equals(review.status)
+				|| RevisionStatus.DEFERRED.name().equals(review.status));
 	}
 
 	private boolean isSameAdvisoryCandidate(UUID receiptId, UUID targetReceiptId) {
@@ -615,8 +650,10 @@ public class AdvisoryDraftService {
 		List<ProductLabel> labels = List.of();
 		List<RowMatch> rowMatches = List.of();
 		List<ConflictView> conflicts = List.of();
+		List<DraftFlag> flags = null;
 		if (content != null) {
-			labels = productService.productsByIds(productIds(content)).values().stream()
+			Map<UUID, ProductRow> productRows = productService.productsByIds(productIds(content));
+			labels = productRows.values().stream()
 					.map(row -> new ProductLabel(row.id, row.vendorName + " " + row.productName, row.versionScheme,
 							row.status))
 					.toList();
@@ -634,6 +671,10 @@ public class AdvisoryDraftService {
 					|| RevisionStatus.REVIEW_REQUIRED.name().equals(review.status)) {
 				conflicts = conflicts(content, review.advisoryId);
 			}
+			if (inProgress(review)) {
+				flags = DraftRules.computeFlags(content, context(review, review.reviewNote, productRefs(productRows)),
+						signals(review, conflicts.size()));
+			}
 		}
 		DraftContent previous = null;
 		if (review.basedOnRevisionId != null) {
@@ -646,7 +687,7 @@ public class AdvisoryDraftService {
 				.toList();
 		return new DraftView(toState(review), content, draft == null ? null : draft.baseRulesVersion,
 				draft == null ? null : draft.updatedAt, draft == null ? null : draft.updatedByLogin, labels,
-				rowMatches, conflicts, linked, previous);
+				rowMatches, conflicts, linked, previous, flags, flags == null ? null : DraftFlags.summarize(flags));
 	}
 
 	private static ReviewState toState(ReviewRow r) {

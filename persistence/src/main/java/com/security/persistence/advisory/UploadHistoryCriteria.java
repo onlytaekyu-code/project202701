@@ -14,6 +14,8 @@ public class UploadHistoryCriteria {
 	private final String status;
 	private final String filenamePattern;
 	private final String sourcePattern;
+	private final String sortField;
+	private final boolean sortDesc;
 	private final int limit;
 	private final long offset;
 
@@ -25,11 +27,14 @@ public class UploadHistoryCriteria {
 	 * @param status          상태. null이면 전체
 	 * @param filenamePattern 파일명 ILIKE 패턴(escape 완료). null이면 전체
 	 * @param sourcePattern   수신 행 출처 ILIKE 패턴(escape 완료). null이면 전체
+	 * @param sortField       정렬 열 코드(CREATED_AT, REPORT_MONTH, FILENAME, COMMITTED_AT). 서비스가 허용 값만 넘긴다
+	 * @param sortDesc        내림차순이면 true
 	 * @param limit           페이지 크기
 	 * @param offset          건너뛸 행 수
 	 */
 	public UploadHistoryCriteria(String kind, OffsetDateTime createdFrom, OffsetDateTime createdTo,
-			String reportMonth, String status, String filenamePattern, String sourcePattern, int limit, long offset) {
+			String reportMonth, String status, String filenamePattern, String sourcePattern, String sortField,
+			boolean sortDesc, int limit, long offset) {
 		this.kind = kind;
 		this.createdFrom = createdFrom;
 		this.createdTo = createdTo;
@@ -37,6 +42,8 @@ public class UploadHistoryCriteria {
 		this.status = status;
 		this.filenamePattern = filenamePattern;
 		this.sourcePattern = sourcePattern;
+		this.sortField = sortField;
+		this.sortDesc = sortDesc;
 		this.limit = limit;
 		this.offset = offset;
 	}
@@ -67,6 +74,14 @@ public class UploadHistoryCriteria {
 
 	public String getSourcePattern() {
 		return sourcePattern;
+	}
+
+	public String getSortField() {
+		return sortField;
+	}
+
+	public boolean isSortDesc() {
+		return sortDesc;
 	}
 
 	public int getLimit() {

@@ -3,7 +3,11 @@
  * - 목록: GET /api/v1/advisory-reviews(reportMonth, source, status, q, batchId, page, size). 조건과 고른 공지(receipt)는 URL에 유지한다.
  * - 상세: GET /api/v1/advisory-reviews/{receiptId}. 원문(줄 번호·근거 줄 표시) / 추출 결과 / 같은 공지 후보 탭.
  * - 후보 추출: POST .../{receiptId}/extract {rerun:false}. 다시 추출은 초안만, 확인 후 {rerun:true, expectedRowVersion}.
- * - 일괄 추출: 업로드로 좁혀 볼 때 POST /api/v1/advisory-imports/{batchId}/extract.
+ * - 일괄 추출: 업로드로 좁혀 볼 때 POST /api/v1/advisory-imports/{batchId}/extract. 남은 행이 있으면(more) 끝까지 이어서 부른다.
+ *   추출과 함께 편집본을 만들고 이름이 하나로만 맞는 표준 제품을 연결한다(D-067).
+ * - 판정 칩(D-067, D-068): 목록 행의 flags로 "입력 필요 N · 확인 M / 확인 N / 저장 가능"을 보인다.
+ * - 일괄 처리: 초안을 골라 POST /api/v1/advisory-reviews/bulk {action, items, note}. 서버가 건마다 다시 검사하고 건별 결과를 준다.
+ *   실패한 건은 선택한 채로 남긴다. 선택은 현재 페이지 범위이며 페이지·조건이 바뀌면 비운다.
  * - 조건 오류는 입력 영역과 분리한 오류 상자에 모은다. 서버 값은 textContent로만 넣는다.
  * - 같은 공지 후보로 옮겨 갈 때만 방문 기록을 쌓는다. 뒤로 가기로 원래 행과 보던 탭에 돌아온다.
  */
@@ -14,8 +18,9 @@ import { clear, el, fitToViewport, setText } from "../../core/dom.js";
 import { withBusyButton } from "../../core/form.js";
 import { formatDateTime } from "../../core/format.js";
 import { announce, describeApiError, toast } from "../../core/notify.js";
+import { createSelection } from "../../core/selection.js";
 import { PAGE_SIZES, createUrlState } from "../../core/url-state.js";
-import { FLAG_LABELS, STATUS_LABELS, createDraftEditor, describeCondition } from "./advisory-draft.js";
+import { FLAG_LABELS, STATUS_LABELS, createDraftEditor, describeCondition, describeLocated } from "./advisory-draft.js";
 
 const FILTER_KEYS = ["reportMonth", "source", "status", "q", "row", "batchId"];
 const STATE_KEYS = [...FILTER_KEYS, "receipt"];
@@ -39,6 +44,29 @@ const STATUS_BADGE = {
 	DEFERRED: "badge--warning",
 	SUPERSEDED: "badge--neutral",
 	LINKED: "badge--neutral",
+};
+
+/** 목록 판정 칩(D-067). flags가 없으면(편집본 없음·진행 중이 아님) 칩을 보이지 않는다. */
+export function verdictOf(flags) {
+	if (!flags) {
+		return null;
+	}
+	if (flags.blockers > 0) {
+		const more = flags.warnings > 0 ? ` · 확인 ${flags.warnings}` : "";
+		return { kind: "BLOCKED", label: `입력 필요 ${flags.blockers}${more}`, badge: "badge--danger" };
+	}
+	if (flags.warnings > 0) {
+		return { kind: "WARN", label: `확인 ${flags.warnings}`, badge: "badge--warning" };
+	}
+	return { kind: "READY", label: "저장 가능", badge: "badge--success" };
+}
+
+/** 일괄 처리 실패 이유 코드의 안내. */
+const BULK_FAILURES = {
+	REVISION_CONFLICT: "다른 사용자가 먼저 바꿨습니다. 목록을 새로 불러왔으니 다시 확인하세요.",
+	STATE_CONFLICT: "지금 상태에서는 처리할 수 없습니다(이미 저장·보류했거나 재수신으로 연결된 행).",
+	NOT_FOUND: "공지를 찾을 수 없습니다.",
+	INTERNAL_ERROR: "처리하지 못했습니다. 잠시 뒤 이 건만 다시 시도하세요.",
 };
 
 const page = document.getElementById("advisory-review-page");
@@ -72,6 +100,17 @@ if (page) {
 	const unsavedDialog = document.getElementById("unsaved-dialog");
 	const tabs = [...page.querySelectorAll('[role="tab"]')];
 	const editTab = document.getElementById("tab-edit");
+	const bulkCount = document.getElementById("review-bulk-count");
+	const bulkNote = document.getElementById("review-bulk-note");
+	const bulkSubmit = document.getElementById("review-bulk-submit");
+	const bulkDefer = document.getElementById("review-bulk-defer");
+	const bulkResult = document.getElementById("review-bulk-result");
+	const selectReady = document.getElementById("review-select-ready");
+	const onlyIssues = document.getElementById("review-only-issues");
+	const pageVerdicts = document.getElementById("review-page-verdicts");
+	/** 현재 페이지의 목록 행(판 ID → 행). 일괄 처리의 row_version과 결과 표시 이름을 여기서 읽는다. */
+	const pageItems = new Map();
+	const selection = createSelection(updateBulkUi);
 
 	let state = urlState.read();
 	let totalPages = 1;
@@ -201,9 +240,16 @@ if (page) {
 	function renderList(data) {
 		table.removeAttribute("aria-busy");
 		clear(tbody);
+		pageItems.clear();
 		for (const item of data.items) {
+			if (item.revisionId) {
+				pageItems.set(item.revisionId, item);
+			}
 			tbody.append(renderRow(item));
 		}
+		selection.retainVisible([...pageItems.keys()].filter((id) => selectable(pageItems.get(id))));
+		applyIssueFilter();
+		renderPageVerdicts();
 		setText(countText, `총 ${data.total.toLocaleString("ko-KR")}건`);
 		setText(asOfText, "(기준 시각 " + formatDateTime(data.asOf, { seconds: true }) + ")");
 		setText(pageInfo, `${state.page} / ${totalPages} 페이지`);
@@ -221,9 +267,33 @@ if (page) {
 		announce(`공지 ${data.total}건을 불러왔습니다.`);
 	}
 
+	/** 일괄 처리할 수 있는 행: 편집본이 있는 초안(재수신 연결 행 제외). 보류도 초안에서 한다. */
+	function selectable(item) {
+		return Boolean(item && item.revisionId && item.revisionStatus === "DRAFT" && !item.linked && item.flags);
+	}
+
+	function itemLabel(item) {
+		return `${item.reportMonth} ${item.rowNumber}행`;
+	}
+
 	function renderRow(item) {
 		const status = item.linked ? "LINKED" : (item.revisionStatus || "NOT_EXTRACTED");
-		const row = el("tr", { "data-receipt": item.receiptId, className: item.receiptId === state.receipt ? "is-selected" : null });
+		const verdict = item.revisionStatus === "DRAFT" && !item.linked ? verdictOf(item.flags) : null;
+		const row = el("tr", { "data-receipt": item.receiptId, "data-verdict": verdict ? verdict.kind : "NONE",
+			className: item.receiptId === state.receipt ? "is-selected" : null });
+		const checkCell = el("td", { className: "col-check" });
+		if (selectable(item)) {
+			checkCell.append(el("input", { type: "checkbox", "data-select": item.revisionId,
+				"aria-label": itemLabel(item) + " 선택", checked: selection.has(item.revisionId) }));
+		}
+		const verdictCell = el("td", {});
+		if (verdict) {
+			verdictCell.append(el("span", { className: "badge " + verdict.badge }, verdict.label));
+		} else if (item.revisionStatus === "DRAFT" && !item.linked) {
+			verdictCell.append(el("span", { className: "badge badge--neutral" }, "편집본 없음"));
+		} else {
+			verdictCell.append("-");
+		}
 		const titleButton = el("button", { type: "button", className: "link-button cell-wrap", "data-receipt": item.receiptId },
 			item.title || "(제목 없음)");
 		const statusCell = el("td", {}, el("span", { className: "badge " + (STATUS_BADGE[status] || "") }, STATUS_LABELS[status] || status));
@@ -237,6 +307,8 @@ if (page) {
 			statusCell.append(" ", el("span", { className: "badge badge--neutral" }, "제목·내용 일부 없음"));
 		}
 		row.append(
+			checkCell,
+			verdictCell,
 			el("td", {}, `${item.reportMonth} · ${item.rowNumber}행`),
 			el("td", { className: "cell-wrap" }, titleButton),
 			el("td", { className: "cell-wrap" }, item.source || "-"),
@@ -556,27 +628,174 @@ if (page) {
 		}
 	}
 
+	/** 일괄 추출: 서버가 한 번에 상한만큼 처리하므로 남은 행이 없을 때까지 이어서 부른다(진행 상황 표시). */
 	async function extractBatch() {
 		if (!state.batchId || !(await confirmDialog(batchDialog))) {
 			return;
 		}
 		hideAlert();
+		const total = { extracted: 0, drafts: 0, productRows: 0, productLinked: 0, attachmentOnly: 0, withoutCve: 0, reextracted: 0 };
+		// 고친 편집본은 매 회차 다시 건너뛰므로 더하지 않고 가장 큰 값을 쓴다.
+		let skippedEdited = 0;
+		// 서버 상한이 200행이므로 50번이면 1만 행이다. 끝나지 않으면 멈추고 알린다(무한 반복 방지).
+		const maxRounds = 50;
+		let partial = false;
 		try {
-			const result = await apiFetch("/api/v1/advisory-imports/" + encodeURIComponent(state.batchId) + "/extract", {
-				method: "POST",
-				timeoutMs: 120000,
-			});
-			toast(`공지 ${result.extracted}건을 등록했습니다(제품 후보 있음 ${result.withCandidates}, 첨부 참고 ${result.attachmentOnly}, CVE 없음 ${result.withoutCve}).`);
-			if (result.more) {
-				showAlert("한 번에 처리하는 상한(1,000행)을 넘어 남은 행이 있습니다. 일괄 추출을 한 번 더 누르세요.", null, "alert--info");
+			for (let round = 1; round <= maxRounds; round++) {
+				const result = await apiFetch("/api/v1/advisory-imports/" + encodeURIComponent(state.batchId) + "/extract", {
+					method: "POST",
+					timeoutMs: 120000,
+				});
+				for (const key of Object.keys(total)) {
+					total[key] += result[key] || 0;
+				}
+				skippedEdited = Math.max(skippedEdited, result.skippedEdited || 0);
+				if (!result.more) {
+					break;
+				}
+				if (round === maxRounds) {
+					partial = true;
+					break;
+				}
+				showAlert(`처리 중입니다: 공지 ${total.extracted}건 등록, 편집본 ${total.drafts}건 생성. 창을 닫지 마세요.`, null, "alert--info");
 			}
+			if (partial) {
+				showAlert("처리할 행이 많아 일부만 처리했습니다. 일괄 추출을 한 번 더 누르세요.", null, "alert--info");
+			} else {
+				hideAlert();
+			}
+			const rerun = total.reextracted > 0 ? `새 추출 규칙으로 ${total.reextracted}건을 다시 추출해 편집본을 새로 만들었습니다. ` : "";
+			const skipped = skippedEdited > 0
+				? `편집한 초안 ${skippedEdited}건은 덮어쓰지 않았습니다(건을 열어 [다시 추출]로 후보를 비교하세요). ` : "";
+			toast(`공지 ${total.extracted}건을 등록하고 편집본 ${total.drafts}건을 만들었습니다. ${rerun}${skipped}`
+				+ `영향 제품 ${total.productRows}행 중 ${total.productLinked}행은 표준 제품을 자동으로 연결했습니다. 판정 칩을 보고 문제 있는 건부터 확인하세요.`);
 			loadList();
 			if (state.receipt) {
 				loadDetail(state.receipt);
 			}
 		} catch (error) {
-			showAlert(error.code === "STATE_CONFLICT" ? "적재가 끝난 업로드만 일괄 추출할 수 있습니다." : describeApiError(error), error.traceId);
+			loadList();
+			showAlert(error.code === "STATE_CONFLICT" ? "적재가 끝난 업로드만 일괄 추출할 수 있습니다."
+				: `${describeApiError(error)} 지금까지 처리한 공지(${total.extracted}건)는 반영되었습니다. 다시 누르면 남은 행부터 처리합니다.`, error.traceId);
 		}
+	}
+
+	// ------------------------------------------------------------ 일괄 처리(D-067)
+
+	function updateBulkUi(count) {
+		setText(bulkCount, `선택 ${count}건`);
+		bulkSubmit.disabled = count === 0;
+		bulkDefer.disabled = count === 0;
+	}
+
+	/** "문제 있는 건만 보기": 이 페이지에서 저장 가능·판정 없는 행을 숨긴다(서버 필터는 다음 단계). */
+	function applyIssueFilter() {
+		for (const row of tbody.querySelectorAll("tr[data-verdict]")) {
+			const verdict = row.getAttribute("data-verdict");
+			row.hidden = onlyIssues.checked && verdict !== "BLOCKED" && verdict !== "WARN";
+		}
+	}
+
+	/** 이 페이지에서 일괄 처리할 수 있는 행의 판정별 ID. */
+	function pageVerdictIds() {
+		const ids = { READY: [], WARN: [], BLOCKED: [] };
+		for (const [id, item] of pageItems) {
+			if (selectable(item)) {
+				ids[verdictOf(item.flags).kind].push(id);
+			}
+		}
+		return ids;
+	}
+
+	/** 이 페이지 판정 수를 버튼 옆에 늘 보인다. 저장 가능 건이 없으면 버튼을 끄고 이유를 보인다. */
+	function renderPageVerdicts() {
+		const ids = pageVerdictIds();
+		selectReady.textContent = `저장 가능 건 모두 선택(${ids.READY.length}건)`;
+		selectReady.disabled = ids.READY.length === 0;
+		const parts = [`저장 가능 ${ids.READY.length}`, `확인 필요 ${ids.WARN.length}`, `입력 필요 ${ids.BLOCKED.length}`];
+		let text = "이 페이지 초안: " + parts.join(", ");
+		if (ids.READY.length === 0 && ids.WARN.length + ids.BLOCKED.length > 0) {
+			text += ". 저장 가능 건이 없습니다. 건을 열어 표시된 항목을 고치거나 [확인함]을 체크해 보관하면 저장 가능이 됩니다.";
+		}
+		setText(pageVerdicts, text);
+	}
+
+	function selectReadyItems() {
+		const ready = pageVerdictIds().READY;
+		for (const id of ready) {
+			selection.toggle(id, true);
+		}
+		syncCheckboxes();
+		announce(ready.length > 0 ? `저장 가능 ${ready.length}건을 선택했습니다.` : "이 페이지에 저장 가능 건이 없습니다.");
+	}
+
+	function syncCheckboxes() {
+		for (const box of tbody.querySelectorAll("input[data-select]")) {
+			box.checked = selection.has(box.getAttribute("data-select"));
+		}
+	}
+
+	async function runBulk(action) {
+		const note = bulkNote.value.trim();
+		if (!note) {
+			showAlert(action === "SUBMIT" ? "선택한 건에 함께 남길 검토 의견을 적어 주세요(의견이 이미 있는 건은 그 의견을 씁니다)."
+				: "보류 사유를 적어 주세요.", null, "alert--warning");
+			bulkNote.focus();
+			return;
+		}
+		if (editor.isDirty() && !(await confirmLeave())) {
+			return;
+		}
+		hideAlert();
+		const ids = selection.ids();
+		const items = ids.map((id) => ({ revisionId: id, expectedRowVersion: pageItems.get(id).rowVersion }));
+		try {
+			const result = await apiFetch("/api/v1/advisory-reviews/bulk", { method: "POST", body: { action, items, note } });
+			showBulkResult(result);
+			selection.clear();
+			for (const item of result.results) {
+				if (!item.ok) {
+					selection.toggle(item.revisionId, true);
+				}
+			}
+			if (result.succeeded > 0) {
+				bulkNote.value = "";
+			}
+			await loadList();
+			syncCheckboxes();
+			if (state.receipt) {
+				loadDetail(state.receipt);
+			}
+		} catch (error) {
+			showAlert(describeApiError(error) + (error.fieldErrors.length > 0
+				? " " + error.fieldErrors.map((item) => item.message).join(" ") : ""), error.traceId);
+		}
+	}
+
+	function showBulkResult(result) {
+		const word = result.action === "SUBMIT" ? "검토 완료 저장" : "보류";
+		clear(bulkResult);
+		bulkResult.className = "alert " + (result.failed > 0 ? "alert--warning" : "alert--info");
+		bulkResult.append(el("p", {}, `${result.requested}건 중 ${result.succeeded}건을 ${word}했습니다.`
+			+ (result.failed > 0 ? ` ${result.failed}건은 처리하지 않고 선택한 채로 두었습니다.` : "")));
+		const failed = result.results.filter((item) => !item.ok);
+		if (failed.length > 0) {
+			const list = el("ul", {});
+			for (const item of failed) {
+				const source = pageItems.get(item.revisionId);
+				const reasons = item.errors && item.errors.length > 0
+					? item.errors.slice(0, 3).map((error) => describeLocated(error.field, error.message)).join(" / ")
+					: (BULK_FAILURES[item.code] || item.code);
+				const more = item.errors && item.errors.length > 3 ? ` 외 ${item.errors.length - 3}건` : "";
+				const button = source ? el("button", { type: "button", className: "link-button", "data-receipt": source.receiptId },
+					itemLabel(source)) : "공지";
+				list.append(el("li", {}, button, ": " + reasons + more));
+			}
+			bulkResult.append(list);
+		}
+		bulkResult.hidden = false;
+		bulkResult.focus();
+		announce(`${result.succeeded}건 ${word}, ${result.failed}건 실패`);
 	}
 
 	function showAlert(message, traceId, kind = "alert--danger") {
@@ -664,7 +883,26 @@ if (page) {
 		state = urlState.goToPage(state, state.page + 1);
 		loadList();
 	});
+	tbody.addEventListener("change", (event) => {
+		const box = event.target.closest("input[data-select]");
+		if (box) {
+			selection.toggle(box.getAttribute("data-select"), box.checked);
+		}
+	});
+	selectReady.addEventListener("click", selectReadyItems);
+	onlyIssues.addEventListener("change", applyIssueFilter);
+	bulkSubmit.addEventListener("click", () => withBusyButton(bulkSubmit, () => runBulk("SUBMIT")));
+	bulkDefer.addEventListener("click", () => withBusyButton(bulkDefer, () => runBulk("DEFER")));
+	bulkResult.addEventListener("click", (event) => {
+		const target = event.target.closest("button[data-receipt]");
+		if (target) {
+			selectReceipt(target.getAttribute("data-receipt"));
+		}
+	});
 	tbody.addEventListener("click", (event) => {
+		if (event.target.closest("input[data-select], .col-check")) {
+			return;
+		}
 		const target = event.target.closest("[data-receipt]");
 		if (target) {
 			selectReceipt(target.getAttribute("data-receipt"));

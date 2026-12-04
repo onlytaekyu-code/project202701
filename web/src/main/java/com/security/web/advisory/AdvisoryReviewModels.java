@@ -28,10 +28,16 @@ public final class AdvisoryReviewModels {
 			Integer page, Integer size) {
 	}
 
-	/** 목록 행. 추출 전이면 revision 관련 값이 null이다. */
+	/**
+	 * 목록 행. 추출 전이면 revision 관련 값이 null이다.
+	 *
+	 * @param rowVersion 판의 row_version(일괄 처리용, 추출 전이면 null)
+	 * @param flags      판정 요약(진행 중인 판이고 편집본이 있을 때만, D-067). 상충은 목록에서 계산하지 않는다(편집 화면에서 본다).
+	 */
 	public record ReviewItem(UUID receiptId, UUID batchId, String reportMonth, String sheetName, int rowNumber,
 			String receiptStatus, String title, String source, UUID revisionId, String revisionStatus, Integer cveCount,
-			Integer candidateCount, Boolean attachmentOnly, OffsetDateTime extractedAt, Integer revNo, boolean linked) {
+			Integer candidateCount, Boolean attachmentOnly, OffsetDateTime extractedAt, Integer revNo, boolean linked,
+			Integer rowVersion, DraftFlags.FlagSummary flags) {
 	}
 
 	/** 수신 행 원문(원문 탭). 날짜는 원문과 해석 결과 중 원문을 보인다. */
@@ -105,10 +111,16 @@ public final class AdvisoryReviewModels {
 	 * @param withCandidates 그중 영향 제품 후보가 있는 공지 수
 	 * @param attachmentOnly 그중 "추가자료 필요" 추천 공지 수
 	 * @param withoutCve     그중 CVE가 없는 공지 수
-	 * @param more           한 번에 처리하는 상한을 넘어 남은 행이 있는지
+	 * @param more           한 번에 처리하는 상한을 넘어 남은 행이 있는지(화면이 이어서 다시 호출한다)
+	 * @param drafts         이번에 자동으로 만든 편집본 수(이전에 추출만 해 둔 행 포함, D-067)
+	 * @param productRows    그 편집본의 영향 제품 행 수
+	 * @param productLinked  그중 표준 제품을 자동으로 연결한 행 수(이름이 하나로만 맞을 때만)
+	 * @param reextracted    이전 규칙으로 추출한 초안 중 새 규칙으로 다시 추출한 수(편집본은 새 후보로 다시 만듦, D-068)
+	 * @param skippedEdited  이전 규칙 초안 중 담당자가 편집본을 고쳐 건너뛴 수(건별 [다시 추출]로 처리)
 	 */
 	public record BatchExtractResult(UUID batchId, int extracted, int withCandidates, int attachmentOnly,
-			int withoutCve, boolean more) {
+			int withoutCve, boolean more, int drafts, int productRows, int productLinked, int reextracted,
+			int skippedEdited) {
 	}
 
 }

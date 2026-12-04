@@ -115,23 +115,54 @@ public class StorageSettingsService {
 		return get();
 	}
 
+	/** 저장 위치 상태(경로는 담지 않음). 업로드 화면 안내용. */
+	public enum StorageStatus {
+		READY,
+		/** 시스템 설정에 저장 위치가 없다. */
+		NOT_CONFIGURED,
+		/** 설정은 있으나 지금 쓸 수 없다(폴더 삭제·권한 변경 등). */
+		NOT_USABLE
+	}
+
+	static final String NOT_CONFIGURED_MESSAGE =
+			"파일 저장 위치가 설정되지 않았습니다. 관리자가 [관리 > 시스템 설정]에서 저장 위치를 지정해야 업로드할 수 있습니다.";
+	static final String NOT_USABLE_MESSAGE =
+			"설정된 파일 저장 위치를 쓸 수 없습니다(폴더 없음·쓰기 권한 없음 등). 관리자가 [관리 > 시스템 설정]에서 확인해야 합니다.";
+
+	/** 업로드 화면이 미리 안내하도록 상태만 알려 준다. 경로는 내보내지 않는다. */
+	@Transactional(readOnly = true)
+	public StorageStatus status() {
+		String path = configuredPath();
+		if (path == null) {
+			return StorageStatus.NOT_CONFIGURED;
+		}
+		return StoragePathValidator.validate(path, forbiddenBases()).isValid() ? StorageStatus.READY
+				: StorageStatus.NOT_USABLE;
+	}
+
 	/**
-	 * 업로드에 쓸 저장 위치. 설정이 없거나 지금 쓸 수 없으면(폴더 삭제·권한 변경 등) STORAGE_UNAVAILABLE.
-	 * 메서드 보안은 호출하는 업로드 서비스가 검사한다.
+	 * 업로드에 쓸 저장 위치. 설정이 없거나 지금 쓸 수 없으면(폴더 삭제·권한 변경 등) STORAGE_UNAVAILABLE이며,
+	 * fieldErrors(storage, NOT_CONFIGURED|NOT_USABLE)로 원인과 조치를 알린다. 메서드 보안은 호출하는 업로드 서비스가 검사한다.
 	 */
 	@Transactional(readOnly = true)
 	public Path requireRoot() {
-		AppSettingRow row = appSettingMapper.selectSetting(KEY);
-		String path = row == null ? null : decode(row.getValueJson());
+		String path = configuredPath();
 		if (path == null) {
-			throw new BusinessException(ErrorCode.STORAGE_UNAVAILABLE, "storage path not configured");
+			throw new BusinessException(ErrorCode.STORAGE_UNAVAILABLE, "storage path not configured",
+					List.of(new FieldErrorItem("storage", StorageStatus.NOT_CONFIGURED.name(), NOT_CONFIGURED_MESSAGE)));
 		}
 		StoragePathValidator.Result result = StoragePathValidator.validate(path, forbiddenBases());
 		if (!result.isValid()) {
 			log.warn("Configured storage path is not usable: problem={}", result.problem());
-			throw new BusinessException(ErrorCode.STORAGE_UNAVAILABLE, "storage path not usable: " + result.problem());
+			throw new BusinessException(ErrorCode.STORAGE_UNAVAILABLE, "storage path not usable: " + result.problem(),
+					List.of(new FieldErrorItem("storage", StorageStatus.NOT_USABLE.name(), NOT_USABLE_MESSAGE)));
 		}
 		return result.path();
+	}
+
+	private String configuredPath() {
+		AppSettingRow row = appSettingMapper.selectSetting(KEY);
+		return row == null ? null : decode(row.getValueJson());
 	}
 
 	/** 저장 위치로 쓸 수 없는 폴더: 웹 애플리케이션 배포 폴더(펼쳐진 WAR일 때만 경로가 있다). */

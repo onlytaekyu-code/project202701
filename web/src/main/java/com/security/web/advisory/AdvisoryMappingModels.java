@@ -25,9 +25,22 @@ public final class AdvisoryMappingModels {
 	 * @param template    같은 헤더 지문의 저장 양식(없으면 null)
 	 * @param suggested   제안 매핑(저장 양식이 있으면 양식, 없으면 별칭 일치). 표준 필드 이름 -> 열 번호
 	 * @param dataRows    헤더 아래 값 있는 행 수
+	 * @param warnings    헤더 검토 경고(같은 이름의 헤더가 여러 열, 한 표준 필드에 맞는 열이 여럿)
 	 */
 	public record HeaderView(int sheetIndex, String sheetName, int headerRow, List<HeaderColumn> columns,
-			String fingerprint, TemplateView template, Map<String, Integer> suggested, int dataRows) {
+			String fingerprint, TemplateView template, Map<String, Integer> suggested, int dataRows,
+			List<HeaderWarning> warnings) {
+	}
+
+	/**
+	 * 헤더 검토 경고(SCR-03 "중복 열 검토"). 확정을 막지 않고 사용자가 열을 직접 고르게 한다.
+	 *
+	 * @param code    DUPLICATE_HEADER(같은 헤더 이름이 여러 열), AMBIGUOUS_FIELD(한 표준 필드의 별칭에 맞는 열이 여럿)
+	 * @param field   AMBIGUOUS_FIELD일 때 표준 필드 이름, 아니면 null
+	 * @param columns 해당 열 문자(A, B, ...)
+	 * @param message 화면 표시 문구
+	 */
+	public record HeaderWarning(String code, String field, List<String> columns, String message) {
 	}
 
 	/**
@@ -35,8 +48,9 @@ public final class AdvisoryMappingModels {
 	 * @param letter 엑셀 열 이름(A, B, ...)
 	 * @param text   헤더 표시값(정규화)
 	 * @param field  별칭이 맞는 표준 필드 이름(없으면 null)
+	 * @param hidden 숨김 열(값은 적재하되 매핑하면 행마다 HIDDEN_COLUMN 경고, D-066)
 	 */
-	public record HeaderColumn(int column, String letter, String text, String field) {
+	public record HeaderColumn(int column, String letter, String text, String field, boolean hidden) {
 	}
 
 	/** 저장한 양식. */

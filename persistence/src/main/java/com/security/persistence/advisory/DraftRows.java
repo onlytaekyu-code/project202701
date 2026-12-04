@@ -36,6 +36,10 @@ public final class DraftRows {
 		public OffsetDateTime linkedAt;
 		public String linkedByLogin;
 		public boolean candidateChanged;
+		/** 추출 표시: 영향 제품 절을 찾음 / 첨부만 가리킴 / 상한 초과로 일부만 담음(판정 표시에 쓴다, D-067) */
+		public boolean affectedSection;
+		public boolean attachmentOnly;
+		public boolean truncated;
 		public UUID originReceiptId;
 		public String originReceiptStatus;
 		public String originSource;

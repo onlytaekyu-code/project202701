@@ -1,11 +1,15 @@
 package com.security.persistence.advisory;
 
+import java.util.UUID;
+
 import com.security.persistence.type.JsonbValue;
 
 /**
  * 수신 행 목록 조회 결과(SCR-06 상세). 내용은 앞부분만 읽는다(목록 표시용).
  */
 public class AdvisoryReceiptRow {
+
+	private UUID id;
 
 	private String sheetName;
 	private int rowNo;
@@ -16,6 +20,14 @@ public class AdvisoryReceiptRow {
 	private String title;
 	private String content;
 	private String registeredRaw;
+
+	public UUID getId() {
+		return id;
+	}
+
+	public void setId(UUID id) {
+		this.id = id;
+	}
 
 	public String getSheetName() {
 		return sheetName;

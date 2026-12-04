@@ -47,13 +47,23 @@
 
 	<!-- 목록 표시용으로 출처·제목·내용은 앞부분만 읽는다(전체 원문은 수신 행에 보존). -->
 	<select id="selectReceipts" resultType="com.security.persistence.advisory.AdvisoryReceiptRow">
-		SELECT r.sheet_name, r.row_no, r.status, r.exclusion_reason, r.warnings::text AS warnings,
+		SELECT r.id, r.sheet_name, r.row_no, r.status, r.exclusion_reason, r.warnings::text AS warnings,
 		       left(r.source, 200) AS source, left(r.title, 400) AS title, left(r.content, 400) AS content,
 		       left(r.registered_raw, 100) AS registered_raw
 		FROM app.advisory_receipt r
 		<include refid="receiptWhere"/>
 		ORDER BY r.sheet_index, r.row_no
 		LIMIT #{limit} OFFSET #{offset}
+	</select>
+
+	<!-- 수신 행 1건 전체(SCR-06 행 상세): 표준 필드 원문과 원본 셀 전체(매핑하지 않은 열 포함). -->
+	<select id="selectReceipt" resultType="com.security.persistence.advisory.AdvisoryReceiptDetailRow">
+		SELECT r.id, r.sheet_name, r.row_no, r.status, r.exclusion_reason, r.warnings::text AS warnings,
+		       r.tenant_name, r.registered_raw, r.registered_on, r.source, r.title, r.content, r.required_action,
+		       r.remark, r.action_detail, r.action_due_raw, r.action_due_on, r.completed_raw, r.completed_on,
+		       r.raw_cells::text AS raw_cells
+		FROM app.advisory_receipt r
+		WHERE r.batch_id = #{batchId} AND r.id = #{receiptId}
 	</select>
 
 </mapper>

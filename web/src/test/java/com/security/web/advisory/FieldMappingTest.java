@@ -85,6 +85,32 @@ class FieldMappingTest {
 		assertThat(FieldMapping.headerFingerprint(reordered)).isNotEqualTo(fingerprint);
 	}
 
+	@Test
+	void aliasSuggestionSkipsAmbiguousFieldsAndWarns() {
+		List<SheetData.Cell> header = List.of(cell(1, "출처"), cell(2, "제목"), cell(3, "subject"), cell(4, "내용"),
+				cell(5, "비고"), cell(6, " 비 고 "));
+
+		FieldMapping.AliasSuggestion suggestion = FieldMapping.suggestByAlias(header);
+
+		assertThat(suggestion.suggested()).containsEntry("source", 1).containsEntry("content", 4)
+				.doesNotContainKeys("title", "remark");
+		assertThat(suggestion.warnings()).extracting(AdvisoryMappingModels.HeaderWarning::code)
+				.contains("DUPLICATE_HEADER", "AMBIGUOUS_FIELD");
+		assertThat(suggestion.warnings()).filteredOn(w -> "AMBIGUOUS_FIELD".equals(w.code()))
+				.extracting(AdvisoryMappingModels.HeaderWarning::field).containsExactlyInAnyOrder("title", "remark");
+		assertThat(suggestion.warnings()).filteredOn(w -> "DUPLICATE_HEADER".equals(w.code()))
+				.singleElement().satisfies(w -> assertThat(w.columns()).containsExactly("E", "F"));
+	}
+
+	@Test
+	void aliasSuggestionWithoutDuplicatesHasNoWarnings() {
+		FieldMapping.AliasSuggestion suggestion = FieldMapping.suggestByAlias(
+				List.of(cell(1, "출처"), cell(2, "제목"), cell(3, "내용"), cell(4, "임의 열")));
+
+		assertThat(suggestion.suggested()).containsOnlyKeys("source", "title", "content");
+		assertThat(suggestion.warnings()).isEmpty();
+	}
+
 	private static SheetData.Cell cell(int column, String text) {
 		return new SheetData.Cell(column, text, "STRING", null, false, false);
 	}

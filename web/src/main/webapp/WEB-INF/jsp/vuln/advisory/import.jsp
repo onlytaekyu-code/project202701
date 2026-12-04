@@ -14,8 +14,24 @@
 <title><c:out value="${pageTitle}"/> - Project202701</title>
 </head>
 <%@ include file="/WEB-INF/jsp/layout/app-top.jspf" %>
-		<div id="advisory-import-page" data-max-upload-mb="<c:out value='${maxUploadMb}'/>">
+		<div id="advisory-import-page" data-max-upload-mb="<c:out value='${maxUploadMb}'/>"
+			data-storage-status="<c:out value='${storageStatus}'/>" data-can-admin="<c:out value='${canAdmin}'/>">
 			<p class="page-desc">월별 보안공지 XLSX 원본을 올리고 시트·헤더 후보를 확인합니다. 원본 파일은 서버의 지정된 저장 위치에 보관됩니다.</p>
+
+			<c:if test="${storageStatus ne 'READY'}">
+				<div id="import-storage-notice" class="alert alert--warning" role="status">
+					<p>
+						<c:choose>
+							<c:when test="${storageStatus eq 'NOT_CONFIGURED'}">파일 저장 위치가 설정되지 않아 업로드할 수 없습니다.</c:when>
+							<c:otherwise>설정된 파일 저장 위치를 지금 쓸 수 없어(폴더 없음·쓰기 권한 없음 등) 업로드할 수 없습니다.</c:otherwise>
+						</c:choose>
+					</p>
+					<c:choose>
+						<c:when test="${canAdmin}"><p><a href="<c:url value='/admin/settings'/>">시스템 설정에서 저장 위치 지정하기</a></p></c:when>
+						<c:otherwise><p>관리자에게 [관리 &gt; 시스템 설정]에서 저장 위치를 지정해 달라고 요청해 주세요.</p></c:otherwise>
+					</c:choose>
+				</div>
+			</c:if>
 
 			<div id="import-alert" class="alert" role="alert" hidden></div>
 
@@ -25,9 +41,12 @@
 				<div class="form-grid">
 					<div class="form-field">
 						<label class="form-label" for="import-file">파일<span class="required-mark" aria-hidden="true">*</span><span class="visually-hidden">(필수)</span></label>
-						<input id="import-file" name="file" type="file" class="input" required
-							accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-							aria-describedby="import-file-hint import-file-error">
+						<div id="import-dropzone" class="dropzone">
+							<input id="import-file" name="file" type="file" class="input" required
+								accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+								aria-describedby="import-file-hint import-file-error">
+							<p class="dropzone__text" aria-hidden="true">또는 파일을 이 영역에 끌어다 놓으세요.</p>
+						</div>
 						<p id="import-file-hint" class="form-hint">XLSX 파일만, 최대 <c:out value="${maxUploadMb}"/>MB. 암호가 걸리거나 매크로가 포함된 파일은 올릴 수 없습니다.</p>
 						<p id="import-file-error" class="form-error" hidden></p>
 					</div>
