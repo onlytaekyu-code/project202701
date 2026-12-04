@@ -1065,6 +1065,66 @@
 - 롤백: 삭제 전 설정·지침을 Git 이력에서 복원
 - 결정자: 사용자(2026-12-03)
 
+## D-057 개발 PC 웹 실행 간소화 (Spring Boot DevTools, Eclipse 공유 실행 설정)
+
+- 날짜: 2026-12-03
+- 상태: 결정 (2026-12-03 사용자 지시: "devtools를 추가해주고 톰캣실행을 편하게 수정해줘")
+- 관련: CLAUDE.md §3.3(의존성 승인), D-055(config/application.properties, 작업 디렉터리), README "Eclipse에서 빌드 없이 웹 실행", `Doc/docs/dependency-lock.md` 3절
+- 충돌 내용: 화면을 확인하려면 `package` 후 `java -jar`로 WAR를 띄워야 했고, 코드를 고칠 때마다 빌드·재기동이 필요했다.
+- 대안:
+  1. Eclipse에서 `WebApplication` 직접 실행 + 수동 재시작(의존성 추가 없음)
+  2. 1안 + `spring-boot-devtools`(자동 재시작, JSP·정적 리소스 캐시 끄기)
+  3. Eclipse Servers 뷰의 외부 Tomcat 11 배포: Tomcat 별도 설치, 설정 파일 위치(D-055)가 Tomcat 실행 폴더 기준으로 바뀌어 제외
+- 결정: 2안.
+  1. 의존성: web `pom.xml`에 `org.springframework.boot:spring-boot-devtools`(버전 Boot 부모 관리 4.0.10, `optional`). optional이라 다른 모듈로 전이되지 않고, maven-war-plugin과 spring-boot-maven-plugin repackage 결과(WAR)에 들어가지 않는다. `java -jar` 실행은 DevTools가 운영 실행으로 보고 꺼진다(Spring Boot 공식 문서 Developer Tools·Maven Plugin Packaging). Apache-2.0, 전이 의존성은 이미 있는 `spring-boot`·`spring-boot-autoconfigure`.
+  2. 설정: `spring.devtools.livereload.enabled=false`. LiveReload 서버(35729 포트)를 열지 않는다. DevTools 기본값 중 오류 상세 노출 항목은 `application.properties`에 명시한 `spring.web.error.* = never`가 우선해 바뀌지 않는다. JSP 수정 감지·정적 리소스 캐시 끄기·세션 유지(재시작 후 로그인 유지)는 DevTools 기본값을 쓴다.
+  3. 실행 설정: 공유 Eclipse 실행 설정 `web/project202701-web (dev).launch` — 메인 `com.security.web.WebApplication`, 작업 디렉터리 `${workspace_loc:project202701-web}`(D-055 설정 파일·JSP 위치), m2e 클래스패스, 테스트 코드 제외, UTF-8. 접속 정보는 넣지 않는다.
+- 영향 범위: `web/pom.xml`, `web/src/main/resources/application.properties`(설정 1줄), 실행 설정 파일 신규, README, dependency-lock. Java 코드 변경 없음. 운영 WAR 내용 변화 없음
+- 제한: 멀티 모듈에서 DevTools 재시작 클래스로더로 클래스 로딩 문제가 날 수 있다(공식 문서 주의). 생기면 실행을 다시 시작하고, 반복되면 `META-INF/spring-devtools.properties`로 조정을 검토한다. AI 오프라인 단위 테스트(`-o`)는 개발자가 Eclipse에서 devtools를 내려받은 뒤 실행했다(아래).
+- 검증(개발자 수행, NOT_RUN): (1) Eclipse Maven 갱신 후 `project202701-web (dev)` 실행·로그인 (2) JSP·JS 수정 후 새로고침 반영 (3) Java 수정 저장 시 자동 재시작·로그인 유지 (4) `clean package` 후 WAR의 `WEB-INF/lib`·`WEB-INF/lib-provided`에 `spring-boot-devtools`가 없음 (5) `dependency:tree`에서 devtools가 web에만 있음
+- AI 단위 테스트(2026-12-03, 개발자 Eclipse Maven 갱신 후): `./mvnw.cmd -o -pl web -am test` → BUILD SUCCESS, web 14개 클래스 122건 통과(실패 0, 오류 0, 건너뜀 0). common·persistence는 테스트 없음
+- Eclipse 루트 프로젝트 정리(2026-12-03, Git 제외 IDE 설정): 루트 `project202701`(packaging=pom)에 남아 있던 예전 Dynamic Web 6.0·Java 설정 때문에 `/project202701/web/...` 경로로 JSP 오류(`jakarta.tags.core`, `HttpServlet` 상위 클래스)가 표시됐다. 루트 `.project`를 Maven 성질만 남기고 `.classpath`와 Web·Java·JS `.settings`를 지웠으며, 남아 있던 작업공간 오류 기록(`.metadata/.../projects/project202701/.markers`)을 Eclipse 종료 후 지웠다. 개발자가 Maven 갱신 후 오류 없음을 확인했다. JSP는 `project202701-web` 프로젝트에서 연다
+- 롤백: POM 의존성·설정 1줄·launch 파일 삭제
+- 결정자: 사용자(2026-12-03)
+
+## D-058 개발 PC 자동 로그인 (로그인 화면 건너뛰기)
+
+- 날짜: 2026-12-03
+- 상태: 결정 (2026-12-03 사용자 지시: "빠른 테스트를 위해 … 로그인 페이지 다음 화면으로 바로 띄워줘")
+- 관련: CLAUDE.md §9.1(인증·인가), D-019~D-023(인증·세션·역할), D-055(config/application.properties), D-057(Eclipse 실행 설정)
+- 충돌 내용: 개발 중 화면을 확인할 때마다 로그인해야 한다. 인증을 끄면 권한·CSRF·감사 동작이 실제와 달라지고 운영에 남을 위험이 있다.
+- 대안:
+  1. 인증 비활성화(permitAll): 권한·화면 동작이 실제와 달라지고 운영 반영 위험이 커서 제외
+  2. 브라우저 자동 완성·북마크로 로그인 반복: 코드 변경 없음, 사용자가 원한 "바로 띄우기"가 아님
+  3. 개발 전용 필터가 지정 계정으로 일반 로그인과 같은 세션을 만든다(인가·CSRF·메서드 보안은 그대로)
+- 결정: 3안.
+  1. `DevAutoLoginFilter`(web `com.security.web.security`): Spring Security 필터 직전(`SecurityFilterProperties.DEFAULT_FILTER_ORDER - 1`)에 실행. loopback 요청·GET·세션 미인증일 때만 `AppUserDetailsService`로 계정을 읽고, 비활성·잠금이면 건너뛰고, `LoginEventService.recordSuccess`로 감사 기록 후(실패 시 로그인 안 함) 세션 ID 변경·유휴 만료 적용·SecurityContext 저장. 정적 리소스·`/api/`·`/error`·POST는 처리하지 않는다. `/login?logout` 등 안내가 붙은 로그인 화면은 그대로, 파라미터 없는 `/login`은 첫 화면으로 보낸다.
+  2. `DevAutoLoginConfiguration`: `@Profile("dev")` + `app.dev.auto-login.login-id` 설정이 있을 때만 등록. `app.display.environment`가 DEV가 아니면 기동 실패, 로그인 ID 형식이 틀려도 기동 실패. 기동 시 경고 로그를 남긴다.
+  3. 실행 설정 `web/project202701-web (dev, auto-login).launch`: D-057 실행 설정에 `-Dspring.profiles.active=dev`만 더했다. 로그인 ID는 Git 제외 파일 `web/config/application.properties`에 개발자가 적는다(저장소 파일에 계정 값을 두지 않음).
+- 영향 범위: web Java 2개 신규, 단위 테스트 1개 신규, 실행 설정 1개 신규, README. 기존 인증 설정(SecurityConfiguration)·DB·의존성 변경 없음. dev 프로필이 없으면 빈이 만들어지지 않아 운영 동작 변화 없음
+- 제한: 자동 로그인 감사 기록은 일반 로그인과 같은 LOGIN/SUCCESS로 남는다(구분 표시 없음). 로그아웃 후 첫 화면 주소로 가면 다시 로그인된다.
+- AI 단위 테스트: `DevAutoLoginFilterTest` 12건(loopback·IPv6·외부 IP 거부, `/login` 이동, 안내 화면 유지, POST·정적·API 제외, 기존 세션 유지, 세션 ID 변경, 없는·비활성·잠금 계정, 계정 조회 DB 오류 시 로그인 화면, 감사 실패, 이름 조회 없는 loopback 판별). `./mvnw.cmd -o -pl web -am test` → BUILD SUCCESS, web 134건 통과(실패 0, 오류 0, 건너뜀 0)
+- 검증(개발자 수행, NOT_RUN): (1) 설정 한 줄 추가 후 `(dev, auto-login)` 실행 → `/` 접속 시 첫 화면, 헤더에 지정 계정 표시 (2) 기존 `(dev)` 실행은 로그인 화면 (3) 다른 PC에서 접속 시 로그인 화면 (4) 감사 로그에 LOGIN/SUCCESS 기록 (5) `WEB_DISPLAY_ENVIRONMENT=TEST`로 `(dev, auto-login)` 실행 시 기동 실패
+- 롤백: 신규 Java 2개·테스트·launch 파일 삭제, config 파일의 설정 줄 삭제
+- 결정자: 사용자(2026-12-03)
+
+## D-059 AI의 개발 PC 로컬 DB 접근·웹 프로세스 종료 허용
+
+- 날짜: 2026-12-03
+- 상태: 승인 (2026-12-03 사용자 선택: "개발 DB 읽기·쓰기 허용", "웹 프로세스만 종료 허용"). D-056(AI DB 접속 금지)을 대체하고 D-055의 "AI는 config 파일을 읽지 않는다"를 대체한다. D-055의 접속 정보 위치·Git 제외·저장소 파일에 접속 정보 금지는 유지
+- 관련: CLAUDE.md v2.0 §0·§8·§8.2, D-055, D-056, D-058(자동 로그인 계정 확인 과정에서 결정)
+- 충돌 내용: 자동 로그인 계정이 DB에 있는지, 웹이 어느 DB에 붙었는지 AI가 확인하지 못해 개발자가 매번 조회해야 했다.
+- 대안: (1) 현행 유지(개발자 조회) (2) 조회만 허용 (3) 조회·데이터 변경 허용, DDL·migration 금지 (4) DDL·migration 포함 전부 허용
+- 결정: (3).
+  1. 범위: 개발 PC 로컬 DB(`localhost`·`127.0.0.1`의 `project202701`)만. psql(이 PC의 PostgreSQL 13 클라이언트)로 SELECT·INSERT·UPDATE·DELETE
+  2. 금지: DDL·GRANT/REVOKE, migration 실행, `flyway_schema_history` 변경, append-only 보호 우회, 운영·서버·원격 DB
+  3. 접속 정보: `web/config/application.properties`, `db-migration/config/application.properties` 읽기 허용. 비밀번호는 `PGPASSWORD` 환경변수로만 넘기고 출력·로그·문서에 남기지 않는다
+  4. 데이터 변경 전 대상·SQL을 사용자에게 알리고 한 트랜잭션으로 처리한다
+  5. 프로세스: 실행 중인 `com.security.web.WebApplication` Java 프로세스 종료만 허용. Eclipse 등은 제외. 재시작은 개발자
+- 영향 범위: CLAUDE.md, `.claude/settings.json`(deny `Bash(psql:*)` 삭제, allow `psql -h localhost`·`psql -h 127.0.0.1`과 두 config 파일 Read 추가)
+- 롤백: settings.json deny 복원·allow 삭제, CLAUDE.md v1.9 문구 복원, 이 결정을 "대체됨"으로 표시
+- 결정자: 사용자(2026-12-03)
+
 ---
 
 ## 미결정 항목

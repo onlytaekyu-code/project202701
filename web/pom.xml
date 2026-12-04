@@ -63,6 +63,16 @@
 			<groupId>org.apache.poi</groupId>
 			<artifactId>poi-ooxml</artifactId>
 		</dependency>
+
+		<!-- 개발 PC 전용 자동 재시작·캐시 끄기 (Spring Boot DevTools, D-057). 버전은 Boot 부모 관리 -->
+		<!-- optional: 다른 모듈로 전이되지 않고 WAR(WEB-INF/lib)와 repackage 결과에 들어가지 않는다. -->
+		<!-- java -jar로 실행하면 DevTools가 스스로 꺼진다. 운영 배포에 포함하지 않는다. -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-devtools</artifactId>
+			<optional>true</optional>
+		</dependency>
+
 		<!-- 테스트 (JUnit, @SpringBootTest) -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>

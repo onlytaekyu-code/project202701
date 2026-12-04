@@ -1,10 +1,10 @@
--- Project202701 개발 DB 초기 구성: sub01(침해예방 취약점 관리) 기준 새 구성 (D-008, D-038)
+﻿-- Project202701 개발 DB 초기 구성: sub01(침해예방 취약점 관리) 기준 새 구성 (D-008, D-038)
 --
 -- 실행 주체: 개발자 (PostgreSQL 관리자 계정, 예: postgres). AI 도구는 실행하지 않는다.
 -- 실행 횟수: 빈 PostgreSQL 서버에서 1회. 이미 계정이나 DB가 있으면 첫 오류에서 중단된다.
 --   같은 서버에 이전 계획의 project202701 DB와 p27_* 계정이 남아 있으면 먼저 정리한다(명세 8절).
 -- 실행 방법: psql 전용 스크립트다(\password, \c 사용). pgAdmin Query Tool로는 실행하지 않는다.
---   psql -h localhost -p <포트> -U postgres -d postgres -f Doc/DB/sql/00_bootstrap.sql
+--   psql -h localhost -p 5432 -U postgres -d postgres -f ./Doc/DB/sql/00_bootstrap.sql
 -- 대상 버전: PostgreSQL 13 이상(D-054).
 -- 비밀번호: 이 파일에 쓰지 않는다. 실행 중 \password 프롬프트에서 직접 입력한다.
 -- 수집기 계정은 만들지 않는다(sub01에 DB 접속 수집기 없음).

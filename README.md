@@ -109,7 +109,40 @@ java -jar collector/target/project202701-collector-0.0.1-SNAPSHOT.jar
 
 - JSP는 war 패키징에서만 동작한다. executable jar로 바꾸지 않는다.
 - IDE에서 `WebApplication`을 실행할 때 작업 디렉터리는 `web` 모듈이어야 `src/main/webapp`의 JSP를 찾는다.
+
+### Eclipse에서 빌드 없이 웹 실행 (개발 PC, D-057)
+
+Maven `package` 없이 내장 Tomcat으로 바로 띄운다. Eclipse가 저장할 때마다 컴파일하고 DevTools가 다시 시작한다.
+
+1. Run(또는 Debug) 메뉴에서 **`project202701-web (dev)`**를 고른다. 공유 실행 설정 `web/project202701-web (dev).launch`이며 작업 디렉터리(`web`)와 m2e 클래스패스가 지정되어 있다. 메뉴에 없으면 이 파일을 우클릭해 Run As로 실행한다. Eclipse 프로젝트 이름이 `project202701-web`이 아니면 Run Configuration의 Project 칸을 고친다.
+2. `http://localhost:8808/login`에 접속한다. DB 설정은 `web/config/application.properties`를 그대로 읽는다.
+
+| 수정한 파일 | 반영 |
+|---|---|
+| JSP, JS, CSS | 저장 후 브라우저 새로고침 (재시작 없음) |
+| Java, Mapper XML, `application.properties` | 저장하면 DevTools가 자동으로 다시 시작(수 초). 로그인 세션은 유지된다 |
+| POM | m2e 프로젝트 갱신(Alt+F5) 후 실행을 다시 시작 |
+
+- DevTools는 `optional` 의존성이라 WAR에 들어가지 않고, `java -jar` 실행에서는 꺼진다.
+- 처음 한 번은 Eclipse가 `spring-boot-devtools`를 내려받아야 한다(Maven 프로젝트 갱신).
+- 재시작 중 오류가 나거나 클래스 로딩 오류(`ClassCastException` 등)가 나면 실행을 멈추고 다시 시작한다.
 - 적용된 Flyway migration 파일은 수정·삭제하지 않는다. `clean`은 비활성화되어 있다.
+
+### 로그인 화면 건너뛰기 (개발 PC 전용, D-058)
+
+빠른 화면 확인용으로 지정한 계정에 자동 로그인한다.
+
+1. `web/config/application.properties`(Git 제외)에 한 줄을 추가한다. 값은 DB에 있는 활성 계정의 로그인 ID다.
+   ```properties
+   app.dev.auto-login.login-id=<로그인 ID>
+   ```
+2. Run 메뉴에서 **`project202701-web (dev, auto-login)`**을 실행한다(`dev` 프로필을 켠 실행 설정).
+3. `http://localhost:8808/`에 접속하면 로그인 화면 없이 첫 화면이 열린다. `/login`도 첫 화면으로 이동한다.
+
+- 세 조건(`dev` 프로필, 위 설정값, 실행 환경 `DEV`)이 모두 있어야 켜진다. 기존 `project202701-web (dev)` 실행은 로그인 화면을 그대로 보여 준다.
+- 이 PC에서 접속한 요청만 자동 로그인한다. 권한은 그 계정의 역할 그대로이고, 로그인 성공 감사 기록이 남는다.
+- 로그아웃하면 `/login?logout` 화면이 보이고, 첫 화면 주소로 다시 가면 자동 로그인된다.
+- 실행 환경을 `TEST`·`PROD`로 둔 채 이 기능을 켜면 기동이 멈춘다. 서버에는 `dev` 프로필과 이 설정을 쓰지 않는다.
 
 ## Eclipse 가져오기
 
