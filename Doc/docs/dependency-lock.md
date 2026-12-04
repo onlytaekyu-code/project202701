@@ -52,6 +52,7 @@
 | `org.postgresql:postgresql` | 42.7.14 | Boot BOM | runtime | persistence, db-migration | BSD-2-Clause |
 | `org.springframework.boot:spring-boot-starter-test` | 4.0.10 | Boot BOM | test | web | Apache-2.0 |
 | `org.apache.poi:poi-ooxml` | 6.0.0 | 루트 `poi.version` | compile | web | Apache-2.0 (D-039-1, 2026-12-02 추가. 전이 의존성은 4.8절) |
+| `org.springframework.boot:spring-boot-devtools` | 4.0.10 | Boot BOM | compile, `optional` | web (개발 PC IDE 실행 전용, WAR 미포함) | Apache-2.0 (D-057, 2026-12-03 추가. 로컬 저장소에 아직 없어 해석·라이선스는 개발자 `dependency:tree`로 확인 예정) |
 
 ## 4. 주요 전이 의존성 (BOM 관리 버전)
 
@@ -209,3 +210,4 @@
 | 2026-12-01 | Spring Security 추가 후 전 모듈 `dependency:tree` 대조(4.7절), 전이 의존성 4.2절 추가, 라이선스 확인, 5절 결과 추가 | D-019 |
 | 2026-12-02 | web에 `org.apache.poi:poi-ooxml` 6.0.0 추가(3절, 루트 `poi.version`), 4.8절 예상 전이 의존성, 6절 승인 대기 목록 갱신(POI 제거, sub01 기준 시점) | D-039-1 |
 | 2026-12-02 | POI 추가 후 전 모듈 `dependency:tree` 대조(4.8절 갱신: 해석 버전·라이선스), 5절 결과 추가 | D-039-1 |
+| 2026-12-03 | web에 `spring-boot-devtools`(optional) 추가(3절). 개발 PC IDE 실행 전용, WAR 미포함. 해석 결과는 개발자 `dependency:tree`로 확인 예정 | D-057 |
