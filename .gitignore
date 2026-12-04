@@ -1,6 +1,6 @@
 HELP.md
 target/
-.mvn/wrapper/maven-wrapper.jar
+**/.mvn/wrapper/maven-wrapper.jar
 !**/src/main/**/target/
 !**/src/test/**/target/
 
@@ -38,10 +38,12 @@ build/
 .playwright-mcp/
 
 ### 개발 PC DB 접속 설정 (비밀번호 포함, D-055) ###
-/web/config/
-/db-migration/config/
-/collector/config/
+### 2026-12-04 프로젝트를 하위 폴더 project202701/로 옮김(D-068). 어느 깊이에 있어도 막는다 ###
+**/web/config/
+**/db-migration/config/
+**/collector/config/
 /config/
+/project202701/config/
 
 ### Office 잠금 파일 ###
 ~$*

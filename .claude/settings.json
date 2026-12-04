@@ -74,8 +74,8 @@
       "Bash(psql:*)",
       "Bash(java -version)",
       "Bash(javac -version)",
-      "Read(./web/config/**)",
-      "Read(./db-migration/config/**)",
+      "Read(./project202701/web/config/**)",
+      "Read(./project202701/db-migration/config/**)",
       "WebFetch",
       "mcp__context7"
     ]

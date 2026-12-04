@@ -1372,6 +1372,24 @@
 - 롤백: `CLAUDE.md` v2.0 문구 복원, `settings.json`의 `ask` 삭제, `git restore --staged CLAUDE.md`
 - 결정자: 박소명
 
+## D-068 프로젝트를 하위 폴더 project202701/로 이동, 루트는 상위 프로젝트 (지침 v2.2), 프로젝트 보류
+
+- 날짜: 2026-12-04
+- 상태: 승인 (사용자 결정)
+- 사용자 지시(2026-12-04): "일단 지금 프로젝트는 여기서 보류할거야 지금 루트경로에 프로젝트 있고 깃이랑 클로드코드까지 다 있잖아 여기서 프로젝트만 project202701 폴더 만들어서 여기로 그대로 옮겨줘 이 폴더를 상위 프로젝트로 쓰고 지금까지 하던 프로젝트를 그 하위 프로젝트로 바꿀꺼야". CLAUDE.md 위치는 "루트에 그대로"(사용자 선택)
+- 관련: D-055(config 위치), D-057(Eclipse 실행 설정), D-067, `Doc/docs/Project202701_프로젝트_정리_20261204.md`
+- 결정·구현:
+  1. 루트에 남김: `.git`, `.gitignore`, `.gitattributes`, `.claude/`, `.mcp.json`, `mcp.json`, `CLAUDE.md`
+  2. `project202701/`로 옮김: `pom.xml`, `common`, `persistence`, `db-migration`, `web`, `collector`, `.mvn`, `mvnw`, `mvnw.cmd`, `README.md`, `HELP.md`, `Doc`, Eclipse 설정(`.project`, `.settings`, Git 제외). 파일 시스템 이름 바꾸기로 옮겼고 Git 명령은 쓰지 않았다(D-067). 내용은 바꾸지 않았다
+  3. `.gitignore`: 모듈별 `config/`(비밀번호 포함) 제외를 `**/web/config/` 등 깊이와 관계없는 형식으로 바꾸고 `/project202701/config/`를 더했다. Maven Wrapper jar 제외도 `**/.mvn/wrapper/maven-wrapper.jar`로 바꿨다
+  4. `.claude/settings.json`의 config 읽기 허용 경로를 `./project202701/...`로 고쳤다
+  5. `CLAUDE.md` v2.2: 폴더 구성 설명 추가. 지침의 프로젝트 경로는 `project202701/` 기준이고 Maven은 그 폴더에서 실행한다
+  6. 프로젝트(sub01)는 보류한다. DEV-03은 IMPLEMENTED(개발자 검증 NOT_RUN), V014는 개발 DB에 적용하지 않은 상태로 둔다
+- 영향: Eclipse에서는 `project202701/` 폴더를 Maven 프로젝트로 다시 import해야 한다. 프로젝트 이름(`project202701`, `project202701-web` 등)은 그대로라 공유 실행 설정(`*.launch`, `${workspace_loc:project202701-web}`)은 그대로 쓴다. `web/config/application.properties`는 `web` 폴더와 함께 옮겨졌다
+- Git: 사용자가 변경을 스테이징하면 Git이 이동(rename)으로 인식한다. 커밋은 사용자가 한다
+- 롤백: 옮긴 항목을 루트로 되돌리고 `.gitignore`·`settings.json`·`CLAUDE.md` v2.2 문구를 되돌린다
+- 결정자: 박소명
+
 ## 미결정 항목
 
 - 로그인 외 API의 429 요청 제한 대상·기준 (구 UI-20과 함께 보류. sub01에서 필요하면 다시 정함, D-017·D-022 참조. 로그인 요청 제한은 D-022로 결정)
