@@ -36,7 +36,7 @@
 | 표준 제품 | `product_category`, `product_master`, `product_master_history`, `product_alias` | V006 | 삭제 없음(상태 ACTIVE/INACTIVE). 이력 append-only |
 | 공지 편집·승인 규칙 | `advisory_draft`, `product_request`, `vulnerability`, `vulnerability_internal_seq`, `advisory_vulnerability`, `affected_product`, `affected_product_vulnerability`, `affected_version_rule` | V007, V008 | 편집본은 DRAFT 판만 갱신. 승인 규칙은 삭제·수정 없음(재검토 표시·효력 종료만) |
 | 조직·시스템 | `company`, `organization_team`, `system_code_seq`, `system_master`, `organization_history` | V011 | 하위 항목이 없을 때만 관리자가 삭제(D-063-3), 그 밖에는 상태로 관리. 이관·이름 변경에도 ID·코드 불변. 이력 append-only(대상 삭제 후에도 남도록 FK 없음) |
-| 자산·설치 제품 | `asset_type`, `asset_code_seq`, `asset`, `asset_history`, `asset_software`, `asset_software_history` | V012 | 자산은 설치 제품이 없을 때만 관리자가 삭제. 설치 제품은 삭제 없음(상태·점검 포함으로 관리). 이력 append-only |
+| 자산·설치 제품 | `asset_type`, `asset_code_seq`, `asset`, `asset_history`, `asset_software`, `asset_software_history` | V012, V014 | 자산은 관리자가 삭제. 설치 제품이 있으면 폐기 자산만 삭제되며 설치 제품도 함께 지운다(D-066). 설치 제품을 따로 지우는 기능은 없음(상태·점검 포함으로 관리). 이력 append-only |
 | 공통코드 | `product_category`(V013 컬럼 추가), `asset_type`, `code_history` | V013 | 코드 값 불변, 라벨·순서·사용 여부만 변경. 삭제 없음. 예약 코드(`OS`, `LOGICAL`)는 사용 중지 불가 |
 
 ## 3. 무결성 보호 (트리거)
@@ -82,7 +82,7 @@
 | `asset_type` (V012) | 전체 | `code`, `label`, `sort_order`, `updated_by` | `label`, `active`, `sort_order`, `row_version`, `updated_at`, `updated_by` | - |
 | `asset` (V012) | 전체 | `system_id`, `hostname`, `hostname_norm`, `asset_type`, `role`, `ip_addresses`, `note`, `created_by`, `updated_by` | `system_id`, `hostname`, `hostname_norm`, `asset_type`, `role`, `ip_addresses`, `status`, `status_reason`, `note`, `row_version`, `updated_at`, `updated_by` (`asset_code` 불변) | 전체 |
 | `asset_history` (V012) | 전체 | `asset_id`, `change_type`, `before_value`, `after_value`, `reason`, `changed_by` | - | - |
-| `asset_software` (V012) | 전체 | `asset_id`부터 `note`까지 업무 컬럼 전체, `created_by`, `updated_by` | 업무 컬럼 전체(`asset_id` 포함: 논리 자산에서 이동), `row_version`, `updated_at`, `updated_by` | - |
+| `asset_software` (V012, DELETE는 V014) | 전체 | `asset_id`부터 `note`까지 업무 컬럼 전체, `created_by`, `updated_by` | 업무 컬럼 전체(`asset_id` 포함: 논리 자산에서 이동), `row_version`, `updated_at`, `updated_by` | 전체(폐기 자산 삭제에서만, D-066) |
 | `asset_software_history` (V012) | 전체 | `software_id`, `change_type`, `before_value`, `after_value`, `reason`, `source`, `changed_by` | - | - |
 | `code_history` (V013) | 전체 | `code_group`, `code`, `change_type`, `before_value`, `after_value`, `changed_by` | - | - |
 | `advisory_receipt` (V004) | 전체 | `batch_id`, `sheet_index`, `sheet_name`, `row_no`, `status`, `exclusion_reason`, `warnings`, `tenant_name`, `registered_raw`, `registered_on`, `source`, `title`, `content`, `required_action`, `remark`, `action_detail`, `action_due_raw`, `action_due_on`, `completed_raw`, `completed_on`, `raw_cells`, `created_by` | - | - |
@@ -699,19 +699,19 @@ NULL 열: `PK` 기본 키, `N` NOT NULL, `Y` NULL 허용. 제약의 정확한 �
 
 ### asset_software_history  (V012)
 
-설치 제품 변경 이력. append-only(트리거). 값의 출처를 함께 남긴다.
+설치 제품 변경 이력. append-only(트리거). 값의 출처를 함께 남긴다. 폐기 자산 삭제로 설치 제품이 지워져도 이력이 남도록 V014에서 `software_id` FK를 없앴다(D-066).
 
 | 컬럼 | 타입 | NULL | 기본값 | 참조 | 설명 |
 |---|---|---|---|---|---|
 | `id` | uuid | PK | `gen_uuid_v7()` |  |  |
-| `software_id` | uuid | N |  | asset_software(id) |  |
-| `change_type` | text | N |  |  | `CREATE`, `UPDATE`, `STATUS`, `MOVE`(논리 자산에서 이동) |
-| `before_value`, `after_value` | jsonb | Y, N |  |  | 각 32KB 이하 |
+| `software_id` | uuid | N |  | (FK 없음, V014) | 설치 제품 ID. 삭제된 설치 제품도 남는다 |
+| `change_type` | text | N |  |  | `CREATE`, `UPDATE`, `STATUS`, `MOVE`(논리 자산에서 이동), `DELETE`(폐기 자산 삭제와 함께 삭제, V014) |
+| `before_value`, `after_value` | jsonb | Y, Y |  |  | 각 32KB 이하. `after_value`는 `DELETE`일 때만 NULL(V014) |
 | `reason` | text | Y |  |  | 1,000자 |
 | `source` | text | N |  |  | `MANUAL`, `XLSX`, `COLLECTOR` |
 | `changed_by`, `changed_at` | uuid, timestamptz | N |  | users(id) |  |
 
-- 제약: `ck_asset_software_history_type`, `ck_asset_software_history_reason`, `ck_asset_software_history_source`, `ck_asset_software_history_size`
+- 제약: `ck_asset_software_history_type`, `ck_asset_software_history_reason`, `ck_asset_software_history_source`, `ck_asset_software_history_size`, `ck_asset_software_history_after`(V014)
 - 인덱스: `ix_asset_software_history_software`. 트리거: `tr_asset_software_history_append_only`, `tr_asset_software_history_no_truncate`
 
 ### code_history  (V013)
@@ -747,3 +747,4 @@ NULL 열: `PK` 기본 키, `N` NOT NULL, `Y` NULL 허용. 제약의 정확한 �
 | 2026-12-03 | V010 `product_request` 등록할 표준 제품 제안 컬럼(제조사·제품명·분류·버전 비교 방식·생략 자리·CPE·PURL)과 `ck_product_request_proposal`, 웹 계정 INSERT 권한 추가(D-062) |
 | 2026-12-04 | V011 조직·시스템(`company`·`organization_team`·`system_code_seq`·`system_master`·`organization_history`), V012 자산·설치 제품(`asset_type`·`asset_code_seq`·`asset`·`asset_history`·`asset_software`·`asset_software_history`), V013 공통코드 관리(`product_category` 예약·잠금 컬럼, `code_history`) 추가, 트리거·권한 표 갱신(sub01 DEV-03, D-063·D-064). 개발자 적용 대기 |
 | 2026-12-04 | 회사·팀·시스템 `name_norm` 정규화를 공백 모두 제거로 변경(D-065, 서비스 규칙 변경이며 DDL 변경 없음) |
+| 2026-12-04 | V014 `asset_software_history.software_id` FK 제거, `change_type`에 `DELETE`, `after_value` NULL 허용(`DELETE`만), 웹 계정 `asset_software` DELETE 권한(D-066, 폐기 자산 삭제) |

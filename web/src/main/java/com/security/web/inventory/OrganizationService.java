@@ -119,7 +119,7 @@ public class OrganizationService {
 	@PreAuthorize("hasAnyRole('VIEWER','AUDITOR')")
 	@Transactional(readOnly = true)
 	public PageResponse<SystemView> searchSystems(UUID companyId, UUID teamId, String q, String environment,
-			String status, String sort, Integer page, Integer size) {
+			String status, Boolean includeRetired, String sort, Integer page, Integer size) {
 		List<FieldErrorItem> errors = new ArrayList<>();
 		String text = PageRules.text(q, "q", errors);
 		String env = PageRules.oneOf(environment, ENVIRONMENTS, "environment", errors);
@@ -129,9 +129,11 @@ public class OrganizationService {
 		int pageSize = PageRules.size(size, errors);
 		InventorySupport.requireNoErrors(errors, "system query rejected");
 		String pattern = text == null ? null : LikePatterns.contains(text);
-		long total = organizationMapper.countSystems(companyId, teamId, pattern, env, state);
-		List<SystemView> items = organizationMapper.selectSystems(companyId, teamId, pattern, env, state, order.key(),
-				order.desc(), pageSize, (long) pageNo * pageSize).stream().map(OrganizationService::toView).toList();
+		// 지정하지 않으면 폐기 포함(이전 동작). 화면은 트리 "미사용·폐기 포함" 체크 값을 보낸다(D-066).
+		boolean retired = includeRetired == null || includeRetired;
+		long total = organizationMapper.countSystems(companyId, teamId, pattern, env, state, retired);
+		List<SystemView> items = organizationMapper.selectSystems(companyId, teamId, pattern, env, state, retired,
+				order.key(), order.desc(), pageSize, (long) pageNo * pageSize).stream().map(OrganizationService::toView).toList();
 		return new PageResponse<>(items, total, pageNo, pageSize, uploadBatchMapper.selectNow());
 	}
 

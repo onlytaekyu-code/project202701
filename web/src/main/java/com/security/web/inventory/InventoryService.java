@@ -253,7 +253,11 @@ public class InventoryService {
 		return toView(inventoryMapper.selectAsset(id));
 	}
 
-	/** 자산 삭제(관리자). 설치 제품이 하나라도 있으면(폐기 포함) 409(D-063-3). */
+	/**
+	 * 자산 삭제(관리자). 설치 제품이 없으면 상태와 관계없이 삭제한다. 설치 제품이 있으면 자산이 폐기(RETIRED)일 때만
+	 * 설치 제품과 함께 삭제하고, 아니면 409로 먼저 폐기하라고 안내한다(D-066). 설치 제품마다 DELETE 이력과
+	 * 자산 DELETE 이력을 같은 트랜잭션에서 남긴다(이력 테이블은 FK가 없어 삭제 후에도 남는다, V014).
+	 */
 	@PreAuthorize("hasRole('ADMIN')")
 	@Transactional
 	public void deleteAsset(UUID id, Integer expectedRowVersion, ActorContext actor) {
@@ -262,16 +266,30 @@ public class InventoryService {
 			throw InventorySupport.notFound("asset");
 		}
 		InventorySupport.requireRowVersion(expectedRowVersion, current.rowVersion);
-		if (inventoryMapper.countSoftwareOfAsset(id) > 0) {
-			throw InventorySupport.stateConflict("id", "HAS_CHILDREN",
-					"설치 제품이 있는 자산은 삭제할 수 없습니다. 자산 상태를 폐기로 바꾸세요.");
+		// 설치 제품 등록·수정과 겹치지 않게 같은 잠금을 잡는다(등록은 사용 중 자산만 받으므로 폐기 확인 후에는 늘지 않는다).
+		uploadBatchMapper.lockTransaction("asset-software:" + id);
+		List<SoftwareRow> software = inventoryMapper.selectSoftwareByAsset(id);
+		if (!software.isEmpty() && !AssetStatus.RETIRED.name().equals(current.status)) {
+			throw InventorySupport.stateConflict("id", "HAS_CHILDREN", "설치 제품이 " + software.size()
+					+ "건 있는 자산입니다. 자산 상태를 먼저 폐기로 바꾼 뒤 삭제하세요(설치 제품도 함께 삭제되고 이력은 남습니다).");
 		}
 		AssetRow before = inventoryMapper.selectAsset(id);
+		for (SoftwareRow row : software) {
+			inventoryMapper.insertSoftwareHistory(row.id, "DELETE", support.json(softwareSnapshot(row)), null,
+					"자산 삭제", InventorySource.MANUAL.name(), actor.userId());
+		}
+		if (!software.isEmpty()) {
+			InventorySupport.requireUpdated(inventoryMapper.deleteSoftwareOfAsset(id) == software.size() ? 1 : 0,
+					"asset software delete lost");
+		}
 		InventorySupport.requireUpdated(inventoryMapper.deleteAsset(id, expectedRowVersion), "asset delete lost");
-		inventoryMapper.insertAssetHistory(id, "DELETE", support.json(assetSnapshot(before)), null, null,
-				actor.userId());
-		support.audit(actor, AuditAction.ASSET_DELETE, AuditObjectType.ASSET, id,
-				AuditDetail.builder().put("assetCode", before.assetCode).build());
+		Map<String, Object> snapshot = assetSnapshot(before);
+		snapshot.put("deletedSoftwareCount", software.size());
+		inventoryMapper.insertAssetHistory(id, "DELETE", support.json(snapshot), null, null, actor.userId());
+		support.audit(actor, AuditAction.ASSET_DELETE, AuditObjectType.ASSET, id, AuditDetail.builder()
+				.put("assetCode", before.assetCode)
+				.put("deletedSoftwareCount", software.size())
+				.build());
 	}
 
 	// ------------------------------------------------------------------ 설치 제품

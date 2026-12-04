@@ -66,6 +66,9 @@ public interface InventoryMapper {
 
 	long countSoftwareOfAsset(@Param("assetId") UUID assetId);
 
+	/** 폐기 자산 삭제와 함께 그 자산의 설치 제품을 지운다(D-066). 지운 행 수. */
+	int deleteSoftwareOfAsset(@Param("assetId") UUID assetId);
+
 	int insertAssetHistory(@Param("assetId") UUID assetId, @Param("changeType") String changeType,
 			@Param("beforeValue") JsonbValue beforeValue, @Param("afterValue") JsonbValue afterValue,
 			@Param("reason") String reason, @Param("actorId") UUID actorId);

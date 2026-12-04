@@ -699,7 +699,9 @@ async function openSoftwareHistory(item) {
 }
 
 async function deleteAsset(asset) {
-	setText(document.getElementById("delete-target"), `자산 ${asset.assetCode} ${asset.hostname}을(를) 삭제합니다.`);
+	// 설치 제품이 있으면 폐기 자산만 삭제되며 설치 제품도 함께 지운다(D-066). 사용 중이면 서버가 409로 먼저 폐기하라고 안내한다.
+	const withSoftware = asset.softwareCount > 0 && asset.status === "RETIRED" ? ` 설치 제품 ${asset.softwareCount}건도 함께 삭제됩니다.` : "";
+	setText(document.getElementById("delete-target"), `자산 ${asset.assetCode} ${asset.hostname}을(를) 삭제합니다.${withSoftware}`);
 	if (!(await confirmDialog(document.getElementById("delete-dialog")))) {
 		return;
 	}

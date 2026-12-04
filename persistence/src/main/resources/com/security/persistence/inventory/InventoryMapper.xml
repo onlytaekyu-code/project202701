@@ -168,6 +168,11 @@
 		SELECT count(*) FROM app.asset_software WHERE asset_id = #{assetId}
 	</select>
 
+	<!-- 폐기 자산 삭제에서만 쓴다(D-066). 이력은 서비스가 먼저 남긴다. -->
+	<delete id="deleteSoftwareOfAsset">
+		DELETE FROM app.asset_software WHERE asset_id = #{assetId}
+	</delete>
+
 	<insert id="insertAssetHistory">
 		INSERT INTO app.asset_history (asset_id, change_type, before_value, after_value, reason, changed_by)
 		VALUES (#{assetId}, #{changeType}, #{beforeValue,jdbcType=OTHER}, #{afterValue,jdbcType=OTHER},
@@ -285,7 +290,7 @@
 
 	<insert id="insertSoftwareHistory">
 		INSERT INTO app.asset_software_history (software_id, change_type, before_value, after_value, reason, source, changed_by)
-		VALUES (#{softwareId}, #{changeType}, #{beforeValue,jdbcType=OTHER}, #{afterValue}, #{reason,jdbcType=VARCHAR},
+		VALUES (#{softwareId}, #{changeType}, #{beforeValue,jdbcType=OTHER}, #{afterValue,jdbcType=OTHER}, #{reason,jdbcType=VARCHAR},
 		        #{source}, #{actorId})
 	</insert>
 

@@ -1323,6 +1323,55 @@
 - 롤백: 코드 되돌림. 데이터 변경 없음
 - 결정자: 박소명(지시), Claude Code(세부 구현)
 
+## D-066 DEV-03 개발자 시험 의견 반영 (트리 숫자, 폐기 자산 삭제, 전체 시스템 버튼)
+
+- 날짜: 2026-12-04
+- 상태: 사용자 지시 + 구현 기록 (IMPLEMENTED, 개발자 검증 대기)
+- 사용자 지시(2026-12-04): "C5에 시스템 폐기 후 조직트리에 팀(숫자)랑 하단 목록 숫자가 맞지 않아 … 미사용 체크시에만 미사용 포함된 숫자 나오고 아니면 미사용 뺀 숫자 나오게 해주고", "D7에 설치제품이 있는 경우 삭제되지 않는데 경고문구에는 폐기로 바꾸라고 나오고 폐기로 바꿔도 삭제되지는 않아 폐기 이후에는 삭제되게 바꿔주고", "전체시스템 버튼이 어색해서 미사용,폐기 포함 체크박스랑 위치 바꿔주고 전체시스템 버튼처럼 보이게 해줘"
+- 관련: D-063-3·D-063-4, D-064, D-065, 검증 목록 DEV-03 A7·C5·C10·D7
+- 원인:
+  - C5: 트리는 체크하지 않으면 폐기 시스템을 숨기면서 팀 옆 숫자는 폐기를 포함한 전체 수(`systemCount`)를 보였다. 오른쪽 목록은 체크와 관계없이 폐기를 포함했다.
+  - D7: 자산 삭제는 설치 제품이 하나라도 있으면 상태와 관계없이 409였다(D-063-3). 안내 문구만 "폐기로 바꾸세요"라고 해서 폐기 후에도 지울 수 없었다.
+- 결정·구현:
+  1. 트리 팀 옆 숫자는 트리에 보이는 시스템 수로 바꿨다. [미사용·폐기 포함]을 체크하지 않으면 폐기를 빼고, 체크하면 포함한다. 같은 체크 값을 시스템 목록 API에 `includeRetired`로 보내 목록 건수도 같은 기준으로 센다. 운영 상태 필터를 고르면 그 상태만 보며 체크는 쓰지 않는다. API에서 `includeRetired`를 빼면 이전처럼 폐기를 포함한다. 팀 상세 "시스템 수"는 전체 수와 "(폐기 n 포함)"을 함께 보인다.
+  2. D-063-3의 자산 삭제 규칙을 바꾼다: 설치 제품이 없으면 상태와 관계없이 삭제한다. 설치 제품이 있으면 자산이 폐기(RETIRED)일 때만 설치 제품과 함께 삭제하고, 사용 중이면 409로 "설치 제품이 n건 있는 자산입니다. 먼저 폐기로 바꾼 뒤 삭제하세요"라고 안내한다. 삭제할 때 설치 제품마다 `asset_software_history`에 DELETE 이력(변경 전 값 전체, 사유 "자산 삭제")을 남기고, 자산 DELETE 이력과 감사 로그에 `deletedSoftwareCount`를 남긴다. 설치 제품 등록·수정과 같은 트랜잭션 잠금(`asset-software:<자산 ID>`)을 잡는다.
+  3. V014(새 migration, 적용된 V012는 그대로): `asset_software_history.software_id` FK 제거(설치 제품이 지워져도 이력이 남게, `asset_history`와 같은 방식), `change_type`에 `DELETE` 추가, `after_value`는 `DELETE`일 때만 NULL(`ck_asset_software_history_after`), `p27_web`에 `asset_software` DELETE 권한.
+  4. 왼쪽 조직 영역에서 [전체 시스템]을 링크 모양 대신 작은 보조 버튼으로 바꾸고 [미사용·폐기 포함] 체크박스 위로 옮겼다. 전체를 보는 동안은 눌린 상태(`aria-pressed`, 굵은 글씨·테두리)로 보인다.
+  5. 자산 삭제 확인 대화상자는 폐기 자산에 설치 제품이 있으면 "설치 제품 n건도 함께 삭제됩니다"를 보이고, 안내 문구를 새 규칙으로 바꿨다.
+- 영향 범위: `OrganizationMapper`(java·xml, `includeRetired`), `OrganizationService.searchSystems`, `OrganizationApiController`(`includeRetired`), `InventoryMapper`(java·xml, `deleteSoftwareOfAsset`, 이력 `after_value` jdbcType), `InventoryService.deleteAsset`, V014, `systems.jsp`·`systems.js`·`app.css`, `inventory.jsp`·`inventory.js`, `InventoryMapperXmlTest`(1개 추가), DEV-03 검증 목록, 데이터 사전
+- 검증: 단위 테스트 AI 실행 `mvn -o -pl web -am test` → 232개 통과(main 병합 후 테스트 포함, 실패 0·오류 0·건너뜀 0, BUILD SUCCESS). JS는 `node --check`. V014 적용과 화면은 NOT_RUN (개발자 수행 예정, DEV-03 검증 목록 A7·C5·C10·D7). 첫 실행에 `-q` 옵션을 붙인 것은 §0 실행 형식과 달라 지침 형식 그대로 다시 실행했고, 위 결과는 그 재실행 결과다
+- 도구(§13.4): jdtls-lsp FALLBACK(진단이 "non-project file"로 구문 오류만 보고되어 호출부·시그니처를 소스 검색으로 대조), Context7 N/A(새 외부 API 없음), frontend-design FALLBACK(기존 `button--secondary`·`aria-current` 패턴 재사용), code-review FALLBACK(로컬 diff 직접 검토), 별도 취약점 점검 DEFERRED
+- 롤백: 코드 되돌림. V014는 적용 후 되돌리지 않는다(새 migration으로 FK를 다시 걸려면 삭제된 설치 제품의 이력 행 정리가 먼저 필요)
+- 결정자: 박소명(지시), Claude Code(세부 구현)
+
+## D-067 Git 쓰기 작업 사용자 사전 승인제, 지침 보관 경로 정리, CLAUDE.md 추적 (지침 v2.1)
+
+- 날짜: 2026-12-04
+- 상태: 승인 (사용자 결정)
+- 사용자 지시(2026-12-04): "cluade.md를 지침이 가리키게 수정해주고 얘는 커밋할건데 왜 지금 추적하게 해주고 git은 기본적으로는 안하고 무조건 하기전에 사용자한테 승인 받고 진행하게 해"
+- 관련: CLAUDE.md §0·§1·§2.1·§6.3·§13.2·§13.3·§13.5, D-051(단일 지침), D-059(지침 v2.0), `.claude/settings.json`
+- 배경:
+  - 커밋 `f71e64a`(main)가 루트 `CLAUDE.md`를 `Doc/261203/CLAUDE_20261203.md`로 옮겼고, 이 때문에 Claude Code가 지침을 자동으로 읽지 못했다. 사용자가 이 파일을 루트 `CLAUDE.md`로 되돌렸다.
+  - 사용자가 `Doc/261202/`(이전 계획 산출물·이전 지침 보관본)와 `Doc/261203/`을 작업 트리에서 지웠다. 이 때문에 지침 §1·§2.1·§13.5의 보관 경로가 없는 파일을 가리키게 되었다.
+- 결정·구현:
+  1. Git 쓰기 작업 규칙을 "개발자 수동 전용"에서 "사용자 사전 승인 후에만"으로 바꾼다.
+     - AI는 기본적으로 Git 쓰기 작업을 하지 않는다. 대상은 스테이징·커밋·push·merge·rebase·브랜치 전환·stash·tag 등이다.
+     - 필요하면 실행할 명령·대상 파일·영향을 먼저 알리고 승인을 받은 뒤, 승인한 범위만 수행한다. 승인은 그 작업에만 적용된다.
+     - 커밋은 먼저 제안하지 않고, 커밋 메시지는 요청할 때만 쓴다.
+     - 자동 커밋과 도구를 통한 우회는 계속 금지한다.
+     - reset --hard·clean·강제 push·이력 재작성은 계속 금지한다(`deny`).
+  2. `.claude/settings.json`에 `ask` 목록을 추가했다. Git 쓰기 명령(Bash·PowerShell)과 `gh pr create`·`gh pr merge`는 실행 전에 확인을 받는다.
+  3. 지침의 보관 경로를 Git 기록으로 고쳤다. `Doc/261202/`의 파일은 커밋 `15f7f8e`에 남아 있다(`git show 15f7f8e:Doc/261202/CLAUDE_20261202.md`). 변경 이력 행의 과거 서술은 그대로 둔다.
+  4. 루트 `CLAUDE.md`를 다시 Git 추적 대상으로 한다. 사용자 지시에 따라 `git add -- CLAUDE.md`만 실행한다. 커밋은 사용자가 한다.
+- 영향 범위: `CLAUDE.md`(v2.1), `.claude/settings.json`, 이 파일. 제품 코드 변경 없음
+- 남은 참조: 다음 파일이 지워진 `Doc/261202/`를 가리키지만 고치지 않았다. 필요하면 같은 방식으로 고친다.
+  - `db/migration-legacy/README.md`
+  - `Doc/DB/sql/01_admin_user.sql` 주석
+  - 이 파일의 D-035 이전 기록
+- 검증: `.claude/settings.json` JSON 구문 확인. `ask` 동작은 다음 Git 쓰기 명령에서 확인 창이 뜨는지로 확인한다.
+- 롤백: `CLAUDE.md` v2.0 문구 복원, `settings.json`의 `ask` 삭제, `git restore --staged CLAUDE.md`
+- 결정자: 박소명
+
 ## 미결정 항목
 
 - 로그인 외 API의 429 요청 제한 대상·기준 (구 UI-20과 함께 보류. sub01에서 필요하면 다시 정함, D-017·D-022 참조. 로그인 요청 제한은 D-022로 결정)

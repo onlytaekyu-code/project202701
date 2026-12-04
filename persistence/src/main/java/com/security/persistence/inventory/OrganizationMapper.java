@@ -73,17 +73,19 @@ public interface OrganizationMapper {
 
 	/**
 	 * @param namePattern 시스템명·코드 ILIKE 패턴(escape 완료). null이면 전체
+	 * @param includeRetired false이고 status가 없으면 폐기 시스템을 뺀다(트리 "미사용·폐기 포함"과 같은 기준, D-066)
 	 */
 	long countSystems(@Param("companyId") UUID companyId, @Param("teamId") UUID teamId,
 			@Param("namePattern") String namePattern, @Param("environment") String environment,
-			@Param("status") String status);
+			@Param("status") String status, @Param("includeRetired") boolean includeRetired);
 
 	/**
 	 * @param sortKey 허용 정렬 키(systemCode, name, environment, status, updatedAt). XML의 choose로만 SQL에 들어간다
 	 */
 	List<SystemRow> selectSystems(@Param("companyId") UUID companyId, @Param("teamId") UUID teamId,
 			@Param("namePattern") String namePattern, @Param("environment") String environment,
-			@Param("status") String status, @Param("sortKey") String sortKey, @Param("desc") boolean desc,
+			@Param("status") String status, @Param("includeRetired") boolean includeRetired,
+			@Param("sortKey") String sortKey, @Param("desc") boolean desc,
 			@Param("limit") int limit, @Param("offset") long offset);
 
 	/** 트리 표시용 전체 시스템(이름·코드·상태만). */

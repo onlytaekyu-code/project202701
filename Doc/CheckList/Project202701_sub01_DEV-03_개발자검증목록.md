@@ -7,7 +7,7 @@
   - DEV-03-02: 자산·설치 제품 수동 입력·상태·논리 자산 이동·이력(SCR-08, 메뉴 "자산 > 자산·제품")
   - DEV-03-03: 취약점 설정 > 공통코드 탭(제품 분류·자산 유형, SCR-17 일부)
   - migration `V011`~`V013`
-- 관련: 결정 D-063(착수 결정), D-064(구현 기록), D-065(이름 비교·메뉴 이름·권한 시험 분리, 2026-12-04) (`Doc/docs/decisions-claude.md`), `Doc/DB/Project202701_sub01_DB_데이터사전.md`
+- 관련: 결정 D-063(착수 결정), D-064(구현 기록), D-065(이름 비교·메뉴 이름·권한 시험 분리, 2026-12-04), D-066(트리 숫자·폐기 자산 삭제·전체 시스템 버튼, 2026-12-04) (`Doc/docs/decisions-claude.md`), `Doc/DB/Project202701_sub01_DB_데이터사전.md`
 - 관련 시험: TC-07(시스템 이관·이름 변경 후에도 ID·코드 불변, 이력), TC-08(수동 입력 원문 버전 보존·미확인 버전·미매핑)
 
 ## 현재 상태
@@ -15,7 +15,7 @@
 | 항목 | 상태 |
 |---|---|
 | AI 구현·소스 검토 | IMPLEMENTED (2026-12-04) |
-| 단위 테스트 (AI 실행, D-043) | 작성: `OrganizationRulesTest`(9), `AssetRulesTest`(6), `SoftwareRulesTest`(8), `CodeRulesTest`(3), `SortRulesTest`(3), `InventoryMapperXmlTest`(16, Mapper XML 구문·바인딩 경로), `NavItemTest`(1개 추가). 실행: `mvn -o -pl web -am test` → 217개 통과, 실패 0·오류 0·건너뜀 0, BUILD SUCCESS (2026-12-04, D-065 반영 후) |
+| 단위 테스트 (AI 실행, D-043) | 작성: `OrganizationRulesTest`(9), `AssetRulesTest`(6), `SoftwareRulesTest`(8), `CodeRulesTest`(3), `SortRulesTest`(3), `InventoryMapperXmlTest`(17, Mapper XML 구문·바인딩 경로, 시스템 목록 폐기 제외 조건), `NavItemTest`(1개 추가). 실행: `mvn -o -pl web -am test` → 232개 통과, 실패 0·오류 0·건너뜀 0, BUILD SUCCESS (2026-12-04, main 병합·D-066 반영 후. main의 테스트 포함) |
 | AI 정적 확인 | Mapper XML 구문·인터페이스 메서드 대응·`#{}` 경로(단위 테스트), `${}` 미사용, INSERT/UPDATE 컬럼과 V011~V013 컬럼 권한 대조, JS 문법(`node --check`) |
 | 개발자 검증 | NOT_RUN (개발자 수행 예정) |
 | 별도 취약점 점검 | DEFERRED (개발 완료 후 필요 시 별도 승인) |
@@ -28,12 +28,13 @@
 
 | 번호 | 확인 방법 | 기대 결과 | 근거 | 결과 |
 |---|---|---|---|---|
-| A1 | 루트 `clean package` (단위 테스트 포함) | 빌드 성공, web 단위 테스트 217개 통과(main 병합 후에는 main의 `DevAutoLoginFilterTest`가 더해짐) | CLAUDE.md §0 | |
+| A1 | 루트 `clean package` (단위 테스트 포함) | 빌드 성공, web 단위 테스트 232개 통과(main 병합 후, D-066 반영 후) | CLAUDE.md §0 | |
 | A2 | db-migration 실행 (V010까지 적용된 DB) | V011~V013 순서대로 적용 후 정상 종료. `flyway_schema_history`에 11~13. 다시 실행하면 추가 적용 없음 | D-063 AI-1 | |
 | A3 | `\d app.company`, `\d app.organization_team`, `\d app.system_master`, `\d app.organization_history`, `\d app.asset`, `\d app.asset_software`, `\d app.asset_software_history`, `\d app.asset_history`, `\d app.asset_type`, `\d app.code_history`, `\d app.product_category` | 데이터 사전과 같은 컬럼·제약·인덱스·트리거. `product_category`에 `reserved`·`row_version`·`updated_at`·`updated_by` 추가, `OS`만 `reserved = true` | 데이터 사전 | |
 | A4 | `SELECT code, label, reserved FROM app.asset_type ORDER BY sort_order` | 6개(서버 ~ 임시 논리 자산), `LOGICAL`만 예약 | V012 | |
 | A5 | `\dp app.asset_software`, `\dp app.system_master` (또는 `information_schema.column_privileges`) | `p27_web`에 데이터 사전 4절 표와 같은 컬럼 권한. `system_code`·`asset_code` UPDATE 권한 없음 | 데이터 사전 4절 | |
 | A6 | 웹 기동 후 메뉴(관리자) | 왼쪽 메뉴 "자산" 묶음에 "회사·팀·시스템", "자산·제품". 취약점 설정에 [공통코드] 탭 | D-063 AI-8, D-065 | |
+| A7 | db-migration 실행 (V013까지 적용된 DB) 후 `\d app.asset_software_history`, `\dp app.asset_software` | V014 적용. `asset_software_history`에 `software_id` FK 없음, `after_value` NULL 허용, `ck_asset_software_history_type`에 `DELETE`, `ck_asset_software_history_after` 있음. `p27_web`에 `asset_software` DELETE 권한 | V014, D-066 | |
 
 ## B. 회사·팀 (DEV-03-01, 메뉴 "회사·팀·시스템")
 
@@ -54,11 +55,12 @@
 | C2 | 같은 팀에 같은 이름 등록 / 다른 팀에 같은 이름 등록 | 409 중복 / 저장됨 | D-063 AI-2 | |
 | C3 | 시스템 [수정·이관]으로 다른 회사의 팀으로 옮기고 이름도 바꿈 | 시스템 ID(상세 URL·API의 id)와 코드가 그대로, 이력에 MOVE(팀 전후)와 UPDATE | TC-07, D-063-2 | |
 | C4 | 미사용 팀으로 이관 시도 | 이관 안 됨(미사용 팀 안내) | D-063-3 | |
-| C5 | 자산이 있는 시스템을 [상태 변경]으로 중지 → 폐기 | 소속 자산·설치 제품 수가 보이는 확인, 사유 필수. 시스템 상태만 바뀌고 자산 상태는 그대로 | D-063-4 | |
+| C5 | 자산이 있는 시스템을 [상태 변경]으로 중지 → 폐기. 이어서 왼쪽 트리 팀 옆 숫자와 오른쪽 목록 건수를 [미사용·폐기 포함] 체크 해제·체크로 비교 | 소속 자산·설치 제품 수가 보이는 확인, 사유 필수. 시스템 상태만 바뀌고 자산 상태는 그대로. 체크 해제: 팀 숫자와 목록 모두 폐기 시스템 제외 / 체크: 모두 폐기 포함(팀을 골랐을 때 두 숫자가 같음). 운영 상태 필터에서 "폐기"를 고르면 체크와 관계없이 폐기만 나옴. 팀 상세 "시스템 수"는 전체 수와 "(폐기 n 포함)" | D-063-4, D-066 | |
 | C6 | 폐기 시스템에 자산 등록·이관 시도 | 409(폐기 시스템 안내) | D-063-4 | |
 | C7 | 목록 필터(회사·팀·환경·상태·검색어)·열 정렬·페이지 크기 20/50/100 | 서버 정렬·페이지. 정렬·필터가 유지되고 101 이상의 크기는 거부 | D-063-13, sub01 §2.1 | |
 | C8 | 자산이 있는 시스템 [삭제] / 자산이 없는 시스템 [삭제] | 409 / 삭제 | D-063-3 | |
 | C9 | 다른 창에서 같은 시스템을 먼저 수정한 뒤 이 창에서 저장 | 409 "다른 사용자가 먼저 수정" 류 안내, 다시 불러오면 최신 값 | D-063 AI-6 | |
+| C10 | 회사·팀·시스템 왼쪽 조직 영역 | [전체 시스템]이 버튼 모양으로 [미사용·폐기 포함] 체크박스 위에 있음. 전체를 보는 동안 버튼이 눌린 상태(굵은 글씨·테두리), 회사·팀을 고르면 풀림. 누르면 범위 "전체"로 돌아감 | D-066 | |
 
 ## D. 자산 (DEV-03-02, 메뉴 "자산·제품")
 
@@ -70,7 +72,7 @@
 | D4 | OS 버전 "미확인" 체크, 확인일 "미상" 체크로 자산 등록 | 저장됨, OS 행 버전 "미확인"(DB `version_raw` NULL, `version_status` UNKNOWN) | TC-08, D-063-10 | |
 | D5 | 자산 [수정]으로 다른 시스템으로 옮김 | 자산 ID·코드 그대로, 자산 이력에 MOVE | D-063 AI-6 | |
 | D6 | 자산 상태를 폐기로(사유 입력) → 다시 사용 | 상태가 바뀌고 이력에 STATUS. 사유 없으면 저장 안 됨 | SCR-08 | |
-| D7 | 설치 제품이 있는 자산 [자산 삭제] / 설치 제품이 없는 자산 | 409 / 삭제(자산 이력에 DELETE는 남음) | D-063-3 | |
+| D7 | 설치 제품이 있는 사용 중 자산 [삭제] / 그 자산을 [폐기]로 바꾼 뒤 [삭제] / 설치 제품이 없는 자산 [삭제] | 409 "설치 제품이 n건 있는 자산입니다. 먼저 폐기로 바꾼 뒤 삭제하세요" / 확인 대화상자에 "설치 제품 n건도 함께 삭제됩니다", 삭제됨. 자산 이력 DELETE(`deletedSoftwareCount`)와 설치 제품마다 DELETE 이력이 남음(`SELECT change_type, count(*) FROM app.asset_software_history WHERE change_type = 'DELETE' GROUP BY 1`) / 삭제 | D-063-3, D-066 | |
 | D8 | 목록 필터(회사·팀·시스템·검색어·제품·유형·상태·확인 상태)와 정렬 | 서버 필터·정렬. 확인 상태 "표준 제품 미연결"은 미매핑·확인 필요(AMBIGUOUS), "버전 미확인", "확인일 미상" 설치 제품이 있는 자산. 목록의 확인 필요 건수도 이 세 가지 합 | D-063-13 | |
 | D9 | 화면에 [엑셀 등록]·[JSON 등록]·수집기 다운로드가 없는지 | 없음(DEV-04/07에서 추가) | D-063 AI-7 | |
 
@@ -122,3 +124,4 @@
 |---|---|
 | 2026-12-04 | 최초 작성 (DEV-03 구현, D-064) |
 | 2026-12-04 | 개발자 시험 의견 반영(D-065): 메뉴 묶음 이름 "대상"→"자산"(A6), 띄어쓰기만 다른 이름은 중복·기호만 다른 이름은 확인 대화상자(B2), 역할별 권한 H절을 `Project202701_sub01_권한시험_개발자검증목록.md`로 옮김 |
+| 2026-12-04 | 개발자 시험 의견 반영(D-066): 트리 팀 숫자와 목록 건수를 [미사용·폐기 포함] 체크 기준으로 맞춤(C5), [전체 시스템] 버튼 위치·모양(C10 추가), 설치 제품이 있는 자산은 폐기 후 설치 제품과 함께 삭제(D7), V014 확인(A7 추가) |

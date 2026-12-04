@@ -67,6 +67,7 @@ function treeButton(kind, id, text, meta) {
 function renderTree() {
 	clear(treeBox);
 	const all = showInactive.checked;
+	document.getElementById("tree-all").setAttribute("aria-pressed", scope.type === "ALL" ? "true" : "false");
 	const companies = tree.companies.filter((c) => all || c.status === "ACTIVE");
 	if (tree.companies.length === 0) {
 		treeBox.append(el("li", { className: "form-hint" }, canOperate ? "등록된 회사가 없습니다. [회사+]로 시작하세요." : "등록된 회사가 없습니다."));
@@ -82,8 +83,9 @@ function renderTree() {
 				const meta = system.status === "OPERATING" ? null : labels.label("systemStatus", system.status);
 				systemList.append(el("li", {}, treeButton("SYSTEM", system.id, `${system.systemCode} ${system.name}`, meta)));
 			}
+			// 팀 옆 숫자는 트리에 보이는 시스템 수다. 체크하지 않으면 폐기 시스템을 빼며 오른쪽 목록과 같은 기준이다(D-066).
 			teamList.append(el("li", {}, treeButton("TEAM", team.id, team.name,
-				team.status === "ACTIVE" ? `(${team.systemCount})` : `미사용 (${team.systemCount})`), systems.length ? systemList : null));
+				team.status === "ACTIVE" ? `(${systems.length})` : `미사용 (${systems.length})`), systems.length ? systemList : null));
 		}
 		treeBox.append(el("li", {}, treeButton("COMPANY", company.id, company.name,
 			company.status === "ACTIVE" ? null : "미사용"), teams.length ? teamList : null));
@@ -99,6 +101,7 @@ treeBox.addEventListener("click", (event) => {
 	const id = button.getAttribute("data-id");
 	if (kind === "COMPANY" || kind === "TEAM") {
 		scope = { type: kind, id };
+		document.getElementById("tree-all").setAttribute("aria-pressed", "false");
 		pager.reset();
 		loadSystems();
 	}
@@ -114,7 +117,12 @@ document.getElementById("tree-all").addEventListener("click", () => {
 	loadSystems();
 });
 
-showInactive.addEventListener("change", renderTree);
+// 체크 여부를 트리와 오른쪽 목록에 함께 적용한다(목록은 운영 상태를 따로 고르지 않았을 때만 폐기 제외, D-066).
+showInactive.addEventListener("change", () => {
+	renderTree();
+	pager.reset();
+	loadSystems();
+});
 
 function scopeLabel() {
 	if (scope.type === "COMPANY") {
@@ -153,6 +161,7 @@ async function loadSystems() {
 				...filterValues(),
 				companyId: scope.type === "COMPANY" ? scope.id : null,
 				teamId: scope.type === "TEAM" ? scope.id : null,
+				includeRetired: showInactive.checked,
 				...pager.query(),
 			},
 		});
@@ -279,12 +288,18 @@ function renderCompany(company) {
 	}
 }
 
+/** 팀 상세의 시스템 수: 전체와 그중 폐기 수를 함께 보인다. */
+function teamSystemCountText(team) {
+	const retired = tree.systems.filter((s) => s.teamId === team.id && s.status === "RETIRED").length;
+	return retired > 0 ? `${team.systemCount} (폐기 ${retired} 포함)` : String(team.systemCount);
+}
+
 function renderTeam(team) {
 	const title = document.getElementById("detail-title");
 	clear(title).append(`팀: ${team.name} `, badge(labels.label("orgStatus", team.status), statusKind(team.status)));
 	document.getElementById("detail-info").append(
 		...infoRow("회사", team.companyName),
-		...infoRow("시스템 수", String(team.systemCount)),
+		...infoRow("시스템 수", teamSystemCountText(team)),
 		...infoRow("비고", team.note),
 		...infoRow("변경", `${formatDateTime(team.updatedAt)} ${team.updatedBy || ""}`.trim()));
 	const actions = document.getElementById("detail-actions");

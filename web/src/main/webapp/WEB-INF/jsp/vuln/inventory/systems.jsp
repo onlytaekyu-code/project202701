@@ -28,9 +28,9 @@
 							</span>
 						</c:if>
 					</div>
+					<button type="button" id="tree-all" class="button button--secondary button--small org-tree__all" aria-pressed="true">전체 시스템</button>
 					<label class="checkbox-field"><input type="checkbox" id="tree-show-inactive"> 미사용·폐기 포함</label>
 					<div id="org-tree-state" class="state" hidden></div>
-					<button type="button" id="tree-all" class="link-button org-tree__all">전체 시스템</button>
 					<ul id="org-tree" class="org-tree" aria-label="회사 팀 시스템"></ul>
 				</section>
 

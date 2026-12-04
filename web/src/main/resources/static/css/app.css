@@ -1369,6 +1369,13 @@ span[aria-invalid="true"] {
 	margin: var(--space-1) 0;
 }
 
+/* 전체 범위를 보고 있을 때 눌린 상태를 굵기·테두리로도 보인다(색만으로 구분하지 않음). */
+.org-tree__all[aria-pressed="true"] {
+	border-color: var(--color-primary);
+	color: var(--color-primary);
+	font-weight: 700;
+}
+
 .org-tree__meta {
 	margin-left: 4px;
 	color: var(--color-muted);

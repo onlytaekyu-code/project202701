@@ -81,6 +81,32 @@ class InventoryMapperXmlTest {
 		}
 	}
 
+	/** 시스템 목록: 운영 상태를 고르지 않고 폐기 제외를 고르면 폐기를 뺀다. 상태를 고르면 그 상태만 본다(D-066). */
+	@org.junit.jupiter.api.Test
+	void systemListExcludesRetiredOnlyWhenAskedAndNoStatusChosen() throws Exception {
+		Configuration configuration = configuration();
+		for (String id : List.of("countSystems", "selectSystems")) {
+			MappedStatement statement = configuration.getMappedStatement(OrganizationMapper.class.getName() + "." + id);
+			assertThat(sqlOf(statement, null, false)).as(id).contains("<> 'RETIRED'");
+			assertThat(sqlOf(statement, null, true)).as(id).doesNotContain("RETIRED");
+			assertThat(sqlOf(statement, "RETIRED", false)).as(id).doesNotContain("<> 'RETIRED'");
+		}
+	}
+
+	private static String sqlOf(MappedStatement statement, String status, boolean includeRetired) {
+		java.util.Map<String, Object> p = new java.util.HashMap<>();
+		for (String key : List.of("companyId", "teamId", "namePattern", "environment")) {
+			p.put(key, null);
+		}
+		p.put("status", status);
+		p.put("includeRetired", includeRetired);
+		p.put("sortKey", "updatedAt");
+		p.put("desc", true);
+		p.put("limit", 20);
+		p.put("offset", 0L);
+		return statement.getBoundSql(p).getSql();
+	}
+
 	private static Configuration configuration() throws Exception {
 		Configuration configuration = new Configuration();
 		configuration.getTypeHandlerRegistry().register(UuidTypeHandler.class);

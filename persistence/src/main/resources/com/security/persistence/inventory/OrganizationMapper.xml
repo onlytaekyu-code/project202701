@@ -164,6 +164,9 @@
 			<if test="status != null">
 				AND s.status = #{status}
 			</if>
+			<if test="status == null and !includeRetired">
+				AND s.status &lt;&gt; 'RETIRED'
+			</if>
 		</where>
 	</sql>
 

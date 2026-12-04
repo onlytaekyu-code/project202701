@@ -104,10 +104,12 @@ public class OrganizationApiController {
 			@RequestParam(name = "q", required = false) @Size(max = 200) String q,
 			@RequestParam(name = "environment", required = false) @Size(max = 20) String environment,
 			@RequestParam(name = "status", required = false) @Size(max = 20) String status,
+			@RequestParam(name = "includeRetired", required = false) Boolean includeRetired,
 			@RequestParam(name = "sort", required = false) @Size(max = 60) String sort,
 			@RequestParam(name = "page", required = false) Integer page,
 			@RequestParam(name = "size", required = false) Integer size) {
-		return organizationService.searchSystems(companyId, teamId, q, environment, status, sort, page, size);
+		return organizationService.searchSystems(companyId, teamId, q, environment, status, includeRetired, sort, page,
+				size);
 	}
 
 	@GetMapping("/api/v1/systems/{id}")

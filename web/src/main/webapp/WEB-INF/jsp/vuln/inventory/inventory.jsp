@@ -470,7 +470,7 @@
 			</div>
 			<div class="dialog__body">
 				<p id="delete-target"></p>
-				<p class="form-hint">설치 제품이 하나도 없는 자산만 삭제됩니다. 삭제 기록은 자산 이력과 감사 로그에 남습니다.</p>
+				<p class="form-hint">설치 제품이 있는 자산은 먼저 폐기로 바꿔야 삭제됩니다. 이때 설치 제품도 함께 삭제됩니다. 삭제 기록은 자산·설치 제품 이력과 감사 로그에 남습니다.</p>
 			</div>
 			<div class="dialog__footer">
 				<button type="button" class="button button--secondary" data-confirm="cancel" data-autofocus>취소</button>
