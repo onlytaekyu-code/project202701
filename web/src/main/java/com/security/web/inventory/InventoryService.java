@@ -53,6 +53,7 @@ import com.security.web.inventory.InventoryModels.SoftwareView;
 import com.security.web.inventory.InventoryModels.StatusCommand;
 import com.security.web.inventory.SoftwareRules.SoftwareInput;
 import com.security.web.product.ProductModels.MatchView;
+import com.security.web.product.ProductNames;
 import com.security.web.product.ProductService;
 import com.security.web.security.ActorContext;
 import com.security.web.support.PageRules;
@@ -170,7 +171,7 @@ public class InventoryService {
 		}
 		InventorySupport.requireNoErrors(errors, "asset rejected");
 		SystemRow system = organizationService.requireSystemForAssets(input.systemId());
-		String hostnameNorm = OrganizationRules.normalizeName(input.hostname());
+		String hostnameNorm = ProductNames.normalize(input.hostname());
 		if (inventoryMapper.selectAssetByHostname(system.id, hostnameNorm, null) != null) {
 			throw InventorySupport.duplicate("hostname", "이 시스템에 같은 호스트명(식별명)의 자산이 이미 있습니다.");
 		}
@@ -212,7 +213,7 @@ public class InventoryService {
 			throw InventorySupport.stateConflict("assetType", "LOGICAL_WITH_SOFTWARE",
 					"설치 제품이 있는 실제 자산을 임시 논리 자산으로 바꿀 수 없습니다.");
 		}
-		String hostnameNorm = OrganizationRules.normalizeName(input.hostname());
+		String hostnameNorm = ProductNames.normalize(input.hostname());
 		if (inventoryMapper.selectAssetByHostname(input.systemId(), hostnameNorm, id) != null) {
 			throw InventorySupport.duplicate("hostname", "이 시스템에 같은 호스트명(식별명)의 자산이 이미 있습니다.");
 		}

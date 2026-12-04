@@ -554,7 +554,7 @@ NULL 열: `PK` 기본 키, `N` NOT NULL, `Y` NULL 허용. 제약의 정확한 �
 | 컬럼 | 타입 | NULL | 기본값 | 참조 | 설명 |
 |---|---|---|---|---|---|
 | `id` | uuid | PK | `gen_uuid_v7()` |  |  |
-| `name`, `name_norm` | text | N |  |  | 표시 이름(100자), 정규화 이름(NFKC·소문자·공백 정리, 고유) |
+| `name`, `name_norm` | text | N |  |  | 표시 이름(100자), 정규화 이름(NFKC·소문자·공백 모두 제거, 고유. 2026-12-04 이전 저장 행은 공백 하나로 정리된 값일 수 있으며 서비스는 이름에서 다시 계산해 비교한다, D-065). 팀·시스템도 같다 |
 | `status` | text | N | `ACTIVE` |  | `ACTIVE` 사용, `INACTIVE` 미사용(새 팀 등록 불가) |
 | `note` | text | Y |  |  | 비고(1,000자) |
 | `row_version` | integer | N | 0 |  | 낙관적 잠금 |
@@ -746,3 +746,4 @@ NULL 열: `PK` 기본 키, `N` NOT NULL, `Y` NULL 허용. 제약의 정확한 �
 | 2026-12-03 | V006 표준 제품(`product_category`·`product_master`·`product_master_history`·`product_alias`), V007 편집·승인 규칙(`advisory_draft`·`product_request`·`vulnerability`·`vulnerability_internal_seq`·`advisory_vulnerability`·`affected_product`·`affected_product_vulnerability`·`affected_version_rule`, `advisory_revision`·`advisory` 컬럼), V008 정정판·효력 종료, V009 양식 이름 추가, 권한 표 갱신(sub01 DEV-02, D-060). 개발자 적용 대기 |
 | 2026-12-03 | V010 `product_request` 등록할 표준 제품 제안 컬럼(제조사·제품명·분류·버전 비교 방식·생략 자리·CPE·PURL)과 `ck_product_request_proposal`, 웹 계정 INSERT 권한 추가(D-062) |
 | 2026-12-04 | V011 조직·시스템(`company`·`organization_team`·`system_code_seq`·`system_master`·`organization_history`), V012 자산·설치 제품(`asset_type`·`asset_code_seq`·`asset`·`asset_history`·`asset_software`·`asset_software_history`), V013 공통코드 관리(`product_category` 예약·잠금 컬럼, `code_history`) 추가, 트리거·권한 표 갱신(sub01 DEV-03, D-063·D-064). 개발자 적용 대기 |
+| 2026-12-04 | 회사·팀·시스템 `name_norm` 정규화를 공백 모두 제거로 변경(D-065, 서비스 규칙 변경이며 DDL 변경 없음) |

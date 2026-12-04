@@ -371,6 +371,26 @@ function bindDialog(dialog, form) {
 	};
 }
 
+/**
+ * 기호만 다른 비슷한 이름이 있으면 서버가 409 CONFIRMATION_REQUIRED로 확인을 요구한다(D-065).
+ * 확인을 받으면 confirmSimilar=true로 다시 보낸다. 취소하면 null.
+ * @param {(confirmSimilar: boolean) => Promise<any>} send
+ */
+async function sendConfirmingSimilar(send) {
+	try {
+		return await send(false);
+	} catch (error) {
+		if (error.code !== "CONFIRMATION_REQUIRED") {
+			throw error;
+		}
+		setText(document.getElementById("similar-message"), error.fieldErrors?.[0]?.message || "비슷한 이름이 있습니다.");
+		if (!(await confirmDialog(document.getElementById("similar-dialog")))) {
+			return null;
+		}
+		return send(true);
+	}
+}
+
 const orgDialog = document.getElementById("org-dialog");
 const orgForm = document.getElementById("org-form");
 const org = bindDialog(orgDialog, orgForm);
@@ -409,7 +429,11 @@ function openOrgDialog(kind, item) {
 			expectedRowVersion: item ? item.rowVersion : null,
 		};
 		try {
-			const saved = await apiFetch(creating ? base : `${base}/${encodeURIComponent(item.id)}`, { method: creating ? "POST" : "PUT", body });
+			const saved = await sendConfirmingSimilar((confirmSimilar) => apiFetch(creating ? base : `${base}/${encodeURIComponent(item.id)}`,
+				{ method: creating ? "POST" : "PUT", body: { ...body, confirmSimilar } }));
+			if (!saved) {
+				return;
+			}
 			org.close();
 			notifySaved(`${isTeam ? "팀" : "회사"}을(를) 저장했습니다.`, saved.warnings);
 			if (creating) {
@@ -492,8 +516,11 @@ function openSystemDialog(item) {
 			expectedRowVersion: item ? item.rowVersion : null,
 		};
 		try {
-			const saved = await apiFetch(creating ? "/api/v1/systems" : `/api/v1/systems/${encodeURIComponent(item.id)}`,
-				{ method: creating ? "POST" : "PUT", body });
+			const saved = await sendConfirmingSimilar((confirmSimilar) => apiFetch(creating ? "/api/v1/systems" : `/api/v1/systems/${encodeURIComponent(item.id)}`,
+				{ method: creating ? "POST" : "PUT", body: { ...body, confirmSimilar } }));
+			if (!saved) {
+				return;
+			}
 			sys.close();
 			notifySaved(`시스템 ${saved.item.systemCode}을(를) 저장했습니다.`, saved.warnings);
 			selected = { type: "SYSTEM", id: saved.item.id };

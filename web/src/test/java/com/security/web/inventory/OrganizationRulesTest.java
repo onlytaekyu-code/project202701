@@ -37,7 +37,24 @@ class OrganizationRulesTest {
 	}
 
 	@Test
-	void namesDifferingOnlyBySymbolsAreWarnedNotBlocked() {
+	void namesDifferingOnlyByWhitespaceAreDuplicates() {
+		// 공백 위치·개수만 다르면 같은 이름(D-065). 전각 공백도 공백으로 본다.
+		assertThat(OrganizationRules.normalizeName(" 가상회사 A ")).isEqualTo("가상회사a");
+		assertThat(OrganizationRules.duplicated("가상회사A", List.of(row("가상회사 A")), null)).isTrue();
+		assertThat(OrganizationRules.duplicated("가상　회사Ａ", List.of(row("가상회사A")), null)).isTrue();
+		assertThat(OrganizationRules.similarNames("가상회사A", List.of(row("가상회사 A")), null)).isEmpty();
+	}
+
+	@Test
+	void rowsSavedWithTheOldNormStillCountAsDuplicates() {
+		// 규칙 변경 전에 저장한 name_norm(공백 유지)과 상관없이 이름에서 다시 계산해 비교한다.
+		NameRow legacy = row("가상 회사 B");
+		legacy.nameNorm = "가상 회사 b";
+		assertThat(OrganizationRules.duplicated("가상회사B", List.of(legacy), null)).isTrue();
+	}
+
+	@Test
+	void namesDifferingOnlyBySymbolsNeedConfirmation() {
 		List<NameRow> siblings = List.of(row("Demo-Portal"), row("Other"));
 		assertThat(OrganizationRules.duplicated("Demo Portal", siblings, null)).isFalse();
 		assertThat(OrganizationRules.similarNames("Demo Portal", siblings, null)).containsExactly("Demo-Portal");

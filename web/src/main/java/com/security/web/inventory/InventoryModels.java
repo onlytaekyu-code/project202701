@@ -70,16 +70,22 @@ public final class InventoryModels {
 	public record SystemDetail(SystemView system, List<HistoryView> history) {
 	}
 
-	/** 회사·팀 등록·수정. companyId는 팀 등록 때만 쓴다(팀의 회사 이관 없음, D-063-2). */
-	public record OrganizationCommand(UUID companyId, String name, String note, Integer expectedRowVersion) {
+	/**
+	 * 회사·팀 등록·수정. companyId는 팀 등록 때만 쓴다(팀의 회사 이관 없음, D-063-2).
+	 *
+	 * @param confirmSimilar 기호만 다른 비슷한 이름이 있어도 저장할지(확인 없으면 409 CONFIRMATION_REQUIRED, D-065)
+	 */
+	public record OrganizationCommand(UUID companyId, String name, String note, boolean confirmSimilar,
+			Integer expectedRowVersion) {
 	}
 
 	/**
 	 * 시스템 등록·수정. 수정 때 teamId가 바뀌면 이관(ID·코드 불변, D-063-2).
 	 *
 	 * @param reason 이관·수정 사유(선택, 이력에 남김)
+	 * @param confirmSimilar 기호만 다른 비슷한 이름이 있어도 저장할지(D-065)
 	 */
-	public record SystemCommand(SystemInput input, String reason, Integer expectedRowVersion) {
+	public record SystemCommand(SystemInput input, String reason, boolean confirmSimilar, Integer expectedRowVersion) {
 	}
 
 	// ------------------------------------------------------------------ 자산·설치 제품

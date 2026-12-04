@@ -3,11 +3,11 @@
 - 작성일: 2026-12-04
 - 작성: Claude Code
 - 대상: D-063-1에 따라 한 번에 구현한 DEV-03
-  - DEV-03-01: 회사·팀·시스템 등록·수정·이관·상태·삭제·이력(SCR-07, 메뉴 "대상 > 회사·팀·시스템")
-  - DEV-03-02: 자산·설치 제품 수동 입력·상태·논리 자산 이동·이력(SCR-08, 메뉴 "대상 > 자산·제품")
+  - DEV-03-01: 회사·팀·시스템 등록·수정·이관·상태·삭제·이력(SCR-07, 메뉴 "자산 > 회사·팀·시스템")
+  - DEV-03-02: 자산·설치 제품 수동 입력·상태·논리 자산 이동·이력(SCR-08, 메뉴 "자산 > 자산·제품")
   - DEV-03-03: 취약점 설정 > 공통코드 탭(제품 분류·자산 유형, SCR-17 일부)
   - migration `V011`~`V013`
-- 관련: 결정 D-063(착수 결정), D-064(구현 기록) (`Doc/docs/decisions-claude.md`), `Doc/DB/Project202701_sub01_DB_데이터사전.md`
+- 관련: 결정 D-063(착수 결정), D-064(구현 기록), D-065(이름 비교·메뉴 이름·권한 시험 분리, 2026-12-04) (`Doc/docs/decisions-claude.md`), `Doc/DB/Project202701_sub01_DB_데이터사전.md`
 - 관련 시험: TC-07(시스템 이관·이름 변경 후에도 ID·코드 불변, 이력), TC-08(수동 입력 원문 버전 보존·미확인 버전·미매핑)
 
 ## 현재 상태
@@ -15,32 +15,32 @@
 | 항목 | 상태 |
 |---|---|
 | AI 구현·소스 검토 | IMPLEMENTED (2026-12-04) |
-| 단위 테스트 (AI 실행, D-043) | 작성: `OrganizationRulesTest`(7), `AssetRulesTest`(6), `SoftwareRulesTest`(8), `CodeRulesTest`(3), `SortRulesTest`(3), `InventoryMapperXmlTest`(16, Mapper XML 구문·바인딩 경로), `NavItemTest`(1개 추가). 실행: `mvn -o -pl web -am test` → 215개 통과, 실패 0·오류 0·건너뜀 0, BUILD SUCCESS (2026-12-04) |
+| 단위 테스트 (AI 실행, D-043) | 작성: `OrganizationRulesTest`(9), `AssetRulesTest`(6), `SoftwareRulesTest`(8), `CodeRulesTest`(3), `SortRulesTest`(3), `InventoryMapperXmlTest`(16, Mapper XML 구문·바인딩 경로), `NavItemTest`(1개 추가). 실행: `mvn -o -pl web -am test` → 217개 통과, 실패 0·오류 0·건너뜀 0, BUILD SUCCESS (2026-12-04, D-065 반영 후) |
 | AI 정적 확인 | Mapper XML 구문·인터페이스 메서드 대응·`#{}` 경로(단위 테스트), `${}` 미사용, INSERT/UPDATE 컬럼과 V011~V013 컬럼 권한 대조, JS 문법(`node --check`) |
 | 개발자 검증 | NOT_RUN (개발자 수행 예정) |
 | 별도 취약점 점검 | DEFERRED (개발 완료 후 필요 시 별도 승인) |
 
 - 아래 항목은 개발자가 자기 PC의 로컬 개발 DB(PostgreSQL 13 이상, D-053·D-054)에서 수행한다. AI는 DB 접속·migration 실행·앱 기동·빌드(package)를 하지 않는다(CLAUDE.md §0).
 - 회사·팀·시스템·호스트명·IP는 가상 값으로 넣는다(예: 가상회사A, 192.0.2.10). 결과를 전달할 때 실제 운영 정보는 옮기지 않는다.
-- 역할별 권한 시험은 메뉴가 모두 만들어진 뒤 한 번에 한다(DEV-02와 같은 방식). H절은 그때 해도 된다. 나머지는 관리자 계정 기준으로 본다.
+- 역할별 권한(조회자·감사자·작업자 계정, 403, CSRF) 시험은 이 목록에 넣지 않는다. 메뉴가 모두 만들어진 뒤 `Project202701_sub01_권한시험_개발자검증목록.md`로 한 번에 한다(사용자 결정, D-065). 이 목록은 관리자 계정 기준으로 본다.
 
 ## A. 빌드·migration·메뉴
 
 | 번호 | 확인 방법 | 기대 결과 | 근거 | 결과 |
 |---|---|---|---|---|
-| A1 | 루트 `clean package` (단위 테스트 포함) | 빌드 성공, web 단위 테스트 215개 통과 | CLAUDE.md §0 | |
+| A1 | 루트 `clean package` (단위 테스트 포함) | 빌드 성공, web 단위 테스트 217개 통과(main 병합 후에는 main의 `DevAutoLoginFilterTest`가 더해짐) | CLAUDE.md §0 | |
 | A2 | db-migration 실행 (V010까지 적용된 DB) | V011~V013 순서대로 적용 후 정상 종료. `flyway_schema_history`에 11~13. 다시 실행하면 추가 적용 없음 | D-063 AI-1 | |
 | A3 | `\d app.company`, `\d app.organization_team`, `\d app.system_master`, `\d app.organization_history`, `\d app.asset`, `\d app.asset_software`, `\d app.asset_software_history`, `\d app.asset_history`, `\d app.asset_type`, `\d app.code_history`, `\d app.product_category` | 데이터 사전과 같은 컬럼·제약·인덱스·트리거. `product_category`에 `reserved`·`row_version`·`updated_at`·`updated_by` 추가, `OS`만 `reserved = true` | 데이터 사전 | |
 | A4 | `SELECT code, label, reserved FROM app.asset_type ORDER BY sort_order` | 6개(서버 ~ 임시 논리 자산), `LOGICAL`만 예약 | V012 | |
 | A5 | `\dp app.asset_software`, `\dp app.system_master` (또는 `information_schema.column_privileges`) | `p27_web`에 데이터 사전 4절 표와 같은 컬럼 권한. `system_code`·`asset_code` UPDATE 권한 없음 | 데이터 사전 4절 | |
-| A6 | 웹 기동 후 메뉴(관리자) | "대상" 묶음에 "회사·팀·시스템", "자산·제품". 취약점 설정에 [공통코드] 탭 | D-063 AI-8 | |
+| A6 | 웹 기동 후 메뉴(관리자) | 왼쪽 메뉴 "자산" 묶음에 "회사·팀·시스템", "자산·제품". 취약점 설정에 [공통코드] 탭 | D-063 AI-8, D-065 | |
 
 ## B. 회사·팀 (DEV-03-01, 메뉴 "회사·팀·시스템")
 
 | 번호 | 확인 방법 | 기대 결과 | 근거 | 결과 |
 |---|---|---|---|---|
 | B1 | 왼쪽 조직 트리의 [회사+]로 회사 등록 | 트리에 회사가 나옴 | SCR-07 | |
-| B2 | 같은 회사명을 대소문자·전각·공백만 다르게 다시 등록 / 공백·기호만 다른 이름 등록 | 중복 오류(409, 이름 칸) / 저장되고 "비슷한 이름" 경고 | D-063 AI-2 | |
+| B2 | 같은 회사명을 대소문자·전각·띄어쓰기(위치·개수)만 다르게 다시 등록(예: `가상회사A` → `가상회사 a`) / 기호만 다른 이름 등록(예: `가상-회사A`) | 중복 오류(409, 이름 칸) / "비슷한 이름 확인" 대화상자: [취소]면 저장 안 됨, [그래도 저장]이면 저장. 팀·시스템 이름도 같다 | D-065 | |
 | B3 | 회사 선택 후 [팀+]로 팀 2개 등록 | 회사 아래에 팀이 나옴 | D-063-2 | |
 | B4 | 회사·팀 이름 수정 후 상세의 변경 이력 확인 | 등록·수정 이력(변경 전후 값) | V011 | |
 | B5 | 회사를 미사용으로 바꾼 뒤 그 회사에 팀 등록 시도 → 다시 사용 | 미사용 회사에는 팀 등록 불가 안내 / 다시 사용 후 가능 | D-063-3 | |
@@ -111,17 +111,14 @@
 | G6 | 사용 중지한 분류·유형이 표준 제품·자산 등록 선택 목록에서 빠지는지, 기존 데이터 표시는 그대로인지 | 신규 선택 목록에서만 빠짐 | D-063-12 | |
 | G7 | 제품 분류 수정 후 표준 제품 탭의 분류 필터 | 새 라벨로 갱신, 고른 필터 값 유지 | D-063-12 | |
 
-## H. 역할별 권한 (권한 시험 묶음으로 미뤄도 됨)
-
-| 번호 | 확인 방법 | 기대 결과 | 근거 | 결과 |
-|---|---|---|---|---|
-| H1 | 조회자로 두 화면 | 조회만, 등록·수정·삭제 버튼 없음. 쓰기 API는 403 | D-063-5 | |
-| H2 | 감사자로 두 화면·`GET /api/v1/org/tree`·`GET /api/v1/inventory/assets` | 조회 가능, 쓰기 API는 403 | D-063-5 | |
-| H3 | 작업자로 등록·수정·상태 변경 / 삭제 | 가능 / 삭제 버튼 없음, 삭제 API 403 | D-063-5 | |
-| H4 | 작업자로 공통코드 탭·`POST /api/v1/admin/codes/asset-type` | 탭 없음 / 403 | D-063-5 | |
-| H5 | 상태 변경 요청을 CSRF 토큰 없이 보냄 | 403 | CLAUDE.md §9.1 | |
-
 ## 개발자 결과 전달 방법
 
 - 번호별 통과/실패와 실패 시 화면 문구·HTTP 상태·traceId(가능하면)만 알려 주면 AI가 원인을 분석해 제품 코드를 고친다.
 - 실제 운영 회사·시스템·IP는 옮기지 않는다.
+
+## 변경 이력
+
+| 날짜 | 내용 |
+|---|---|
+| 2026-12-04 | 최초 작성 (DEV-03 구현, D-064) |
+| 2026-12-04 | 개발자 시험 의견 반영(D-065): 메뉴 묶음 이름 "대상"→"자산"(A6), 띄어쓰기만 다른 이름은 중복·기호만 다른 이름은 확인 대화상자(B2), 역할별 권한 H절을 `Project202701_sub01_권한시험_개발자검증목록.md`로 옮김 |

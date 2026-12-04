@@ -37,7 +37,7 @@ class NavItemTest {
 	void targetMenusAreShownToViewersAndAuditors() {
 		List<NavItem> targetGroup = List.of(NavItem.values()).stream()
 				.filter(NavItem::shown)
-				.filter(item -> "대상".equals(item.group()))
+				.filter(item -> "자산".equals(item.group()))
 				.toList();
 		assertThat(targetGroup).containsExactly(NavItem.SYSTEMS, NavItem.INVENTORY);
 		assertThat(NavItem.SYSTEMS.path()).isEqualTo("/vuln/systems");

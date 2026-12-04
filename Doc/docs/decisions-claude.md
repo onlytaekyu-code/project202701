@@ -1306,6 +1306,23 @@
 - 롤백: 코드 되돌림. V011~V013 적용 후에는 새 migration으로 테이블·컬럼을 지운다(적용된 migration은 수정하지 않는다).
 - 결정자: 박소명(D-063 결정), Claude Code(세부 구현)
 
+## D-065 DEV-03 개발자 시험 의견 반영 (이름 비교, 메뉴 이름, 권한 시험 분리)
+
+- 날짜: 2026-12-04
+- 상태: 사용자 지시 + 구현 기록 (IMPLEMENTED, 개발자 검증 대기)
+- 사용자 지시(2026-12-04): "왼쪽 메뉴바에 대상을 자산으로 변경해줘", "B2에 비슷한 회사이름, 공백만 다른 회사이름 통과되는데 확인해주고", "관리자 권한같은거 나중에 다 구성하고 테스트하기로 했는데 계속 포함되어 있어서 빼고 나중에 한번에 해줘"
+- 관련: D-063-5·D-063 AI-2·AI-8, D-064, 검증 목록 DEV-03 A6·B2
+- 원인(B2): 이름 정규화가 공백을 하나로 줄이기만 해서 `가상회사A`와 `가상회사 A`는 다른 이름(비슷한 이름)으로 보고 저장했다. 비슷한 이름은 저장 후 경고 토스트만 보여 주어 곧 사라졌다. 검증 목록 B2의 "공백만 다르게"(중복)와 "공백·기호만 다른 이름"(경고)도 서로 겹치게 적혀 있었다.
+- 결정·구현:
+  1. 회사·팀·시스템 이름은 NFKC·소문자에 공백을 모두 지운 값으로 비교한다. 띄어쓰기 위치·개수만 다르면 같은 이름(409 DUPLICATE_RESOURCE). 비교는 저장된 `name_norm`이 아니라 형제 이름에서 다시 계산해 규칙 변경 전 행도 같은 기준으로 본다. DDL 변경 없음(V011 그대로). 자산 호스트명은 SQL에서 저장 값과 비교하므로 기존 규칙(공백 하나로 정리) 그대로다.
+  2. 기호만 다른 비슷한 이름(예: `가상-회사A`)은 저장 전에 확인을 받는다: 서버 409 `CONFIRMATION_REQUIRED`(이름 칸, 비슷한 이름 목록) → 화면 "비슷한 이름 확인" 대화상자 → [그래도 저장]이면 `confirmSimilar=true`로 다시 보낸다. 등록·수정 API 요청에 `confirmSimilar`(기본 false) 추가. 저장 후 경고 토스트는 없앴다.
+  3. 왼쪽 메뉴 묶음 이름 "대상"을 "자산"으로 바꿨다(`NavItem.SYSTEMS`·`INVENTORY`). 화면 경로는 그대로다.
+  4. 역할별 권한 시험은 DEV별 검증 목록에 넣지 않고 `Doc/CheckList/Project202701_sub01_권한시험_개발자검증목록.md`에 모아 메뉴 완성 후 한 번에 한다. DEV-03 H절(H1~H5)과 DEV-02 L12를 옮겼다. 제품 코드의 권한 검사는 그대로 둔다.
+- 영향 범위: `OrganizationRules`(normalizeName·duplicated·similarNames), `OrganizationService`(requireSimilarConfirmed), `InventoryModels`(OrganizationCommand·SystemCommand), `OrganizationApiController`, `InventoryService`(호스트명 정규화 함수 명시), `systems.jsp`·`systems.js`(확인 대화상자), `NavItem`·`NavItemTest`, `OrganizationRulesTest`(2개 추가), 검증 목록 2개, 데이터 사전
+- 검증: 단위 테스트 AI 실행 `mvn -o -pl web -am test` → 217개 통과(실패 0·오류 0·건너뜀 0, BUILD SUCCESS). JS는 `node --check`. 화면은 NOT_RUN (개발자 수행 예정, DEV-03 검증 목록 A6·B2)
+- 롤백: 코드 되돌림. 데이터 변경 없음
+- 결정자: 박소명(지시), Claude Code(세부 구현)
+
 ## 미결정 항목
 
 - 로그인 외 API의 429 요청 제한 대상·기준 (구 UI-20과 함께 보류. sub01에서 필요하면 다시 정함, D-017·D-022 참조. 로그인 요청 제한은 D-022로 결정)

@@ -19,6 +19,7 @@ import com.security.common.code.vuln.OrganizationStatus;
 import com.security.common.code.vuln.SystemEnvironment;
 import com.security.common.code.vuln.SystemStatus;
 import com.security.common.error.BusinessException;
+import com.security.common.error.ErrorCode;
 import com.security.common.error.FieldErrorItem;
 import com.security.persistence.advisory.UploadBatchMapper;
 import com.security.persistence.audit.AuditDetail;
@@ -154,11 +155,12 @@ public class OrganizationService {
 		if (OrganizationRules.duplicated(name, siblings, null)) {
 			throw InventorySupport.duplicate("name", "같은 이름의 회사가 이미 있습니다.");
 		}
+		requireSimilarConfirmed(name, siblings, null, command.confirmSimilar());
 		UUID id = organizationMapper.insertCompany(name, OrganizationRules.normalizeName(name), note, actor.userId());
 		organizationMapper.insertHistory(COMPANY, id, "CREATE", null, support.json(orgSnapshot(name, note, "ACTIVE")),
 				null, actor.userId());
 		support.audit(actor, AuditAction.ORGANIZATION_CREATE, AuditObjectType.COMPANY, id, AuditDetail.empty());
-		return new Saved<>(toView(organizationMapper.selectCompany(id)), similarWarning(name, siblings, null));
+		return new Saved<>(toView(organizationMapper.selectCompany(id)), List.of());
 	}
 
 	@PreAuthorize("hasRole('OPERATOR')")
@@ -177,13 +179,14 @@ public class OrganizationService {
 		if (OrganizationRules.duplicated(name, siblings, id)) {
 			throw InventorySupport.duplicate("name", "같은 이름의 회사가 이미 있습니다.");
 		}
+		requireSimilarConfirmed(name, siblings, id, command.confirmSimilar());
 		InventorySupport.requireUpdated(organizationMapper.updateCompany(id, command.expectedRowVersion(), name,
 				OrganizationRules.normalizeName(name), note, actor.userId()), "company update lost");
 		organizationMapper.insertHistory(COMPANY, id, "UPDATE",
 				support.json(orgSnapshot(current.name, current.note, current.status)),
 				support.json(orgSnapshot(name, note, current.status)), null, actor.userId());
 		support.audit(actor, AuditAction.ORGANIZATION_UPDATE, AuditObjectType.COMPANY, id, AuditDetail.empty());
-		return new Saved<>(toView(organizationMapper.selectCompany(id)), similarWarning(name, siblings, id));
+		return new Saved<>(toView(organizationMapper.selectCompany(id)), List.of());
 	}
 
 	@PreAuthorize("hasRole('OPERATOR')")
@@ -249,6 +252,7 @@ public class OrganizationService {
 		if (OrganizationRules.duplicated(name, siblings, null)) {
 			throw InventorySupport.duplicate("name", "이 회사에 같은 이름의 팀이 이미 있습니다.");
 		}
+		requireSimilarConfirmed(name, siblings, null, command.confirmSimilar());
 		UUID id = organizationMapper.insertTeam(company.id, name, OrganizationRules.normalizeName(name), note,
 				actor.userId());
 		Map<String, Object> after = orgSnapshot(name, note, "ACTIVE");
@@ -256,7 +260,7 @@ public class OrganizationService {
 		organizationMapper.insertHistory(TEAM, id, "CREATE", null, support.json(after), null, actor.userId());
 		support.audit(actor, AuditAction.ORGANIZATION_CREATE, AuditObjectType.TEAM, id,
 				AuditDetail.builder().put("companyId", company.id).build());
-		return new Saved<>(toView(organizationMapper.selectTeam(id)), similarWarning(name, siblings, null));
+		return new Saved<>(toView(organizationMapper.selectTeam(id)), List.of());
 	}
 
 	@PreAuthorize("hasRole('OPERATOR')")
@@ -276,13 +280,14 @@ public class OrganizationService {
 		if (OrganizationRules.duplicated(name, siblings, id)) {
 			throw InventorySupport.duplicate("name", "이 회사에 같은 이름의 팀이 이미 있습니다.");
 		}
+		requireSimilarConfirmed(name, siblings, id, command.confirmSimilar());
 		InventorySupport.requireUpdated(organizationMapper.updateTeam(id, command.expectedRowVersion(), name,
 				OrganizationRules.normalizeName(name), note, actor.userId()), "team update lost");
 		organizationMapper.insertHistory(TEAM, id, "UPDATE",
 				support.json(orgSnapshot(current.name, current.note, current.status)),
 				support.json(orgSnapshot(name, note, current.status)), null, actor.userId());
 		support.audit(actor, AuditAction.ORGANIZATION_UPDATE, AuditObjectType.TEAM, id, AuditDetail.empty());
-		return new Saved<>(toView(organizationMapper.selectTeam(id)), similarWarning(name, siblings, id));
+		return new Saved<>(toView(organizationMapper.selectTeam(id)), List.of());
 	}
 
 	@PreAuthorize("hasRole('OPERATOR')")
@@ -339,6 +344,7 @@ public class OrganizationService {
 		if (OrganizationRules.duplicated(input.name(), siblings, null)) {
 			throw InventorySupport.duplicate("name", "이 팀에 같은 이름의 시스템이 이미 있습니다.");
 		}
+		requireSimilarConfirmed(input.name(), siblings, null, command.confirmSimilar());
 		UUID id = organizationMapper.insertSystem(toWrite(input), actor.userId());
 		SystemRow created = organizationMapper.selectSystem(id);
 		organizationMapper.insertHistory(SYSTEM, id, "CREATE", null, support.json(systemSnapshot(created)), null,
@@ -347,7 +353,7 @@ public class OrganizationService {
 				.put("systemCode", created.systemCode)
 				.put("teamId", team.id)
 				.build());
-		return new Saved<>(toView(created), similarWarning(input.name(), siblings, null));
+		return new Saved<>(toView(created), List.of());
 	}
 
 	/** 시스템 수정. teamId가 바뀌면 이관(MOVE)으로 기록하고 ID·코드는 그대로 둔다(TC-07). */
@@ -375,6 +381,7 @@ public class OrganizationService {
 		if (OrganizationRules.duplicated(input.name(), siblings, id)) {
 			throw InventorySupport.duplicate("name", "이 팀에 같은 이름의 시스템이 이미 있습니다.");
 		}
+		requireSimilarConfirmed(input.name(), siblings, id, command.confirmSimilar());
 		InventorySupport.requireUpdated(
 				organizationMapper.updateSystem(id, command.expectedRowVersion(), toWrite(input), actor.userId()),
 				"system update lost");
@@ -387,7 +394,7 @@ public class OrganizationService {
 		}
 		support.audit(actor, moved ? AuditAction.ORGANIZATION_MOVE : AuditAction.ORGANIZATION_UPDATE,
 				AuditObjectType.SYSTEM, id, detail.build());
-		return new Saved<>(toView(after), similarWarning(input.name(), siblings, id));
+		return new Saved<>(toView(after), List.of());
 	}
 
 	/** 운영·중지·폐기. 중지·폐기는 사유 필수, 소속 자산 상태는 바꾸지 않는다(D-063-4). */
@@ -491,10 +498,17 @@ public class OrganizationService {
 		return errors;
 	}
 
-	private static List<String> similarWarning(String name, List<NameRow> siblings, UUID selfId) {
+	/**
+	 * 기호만 다른 비슷한 이름이 있으면 확인을 받는다(409 CONFIRMATION_REQUIRED, D-065). 경고만 하고 저장하면
+	 * 안내가 사라져 같은 대상이 둘로 등록되기 쉽다.
+	 */
+	private static void requireSimilarConfirmed(String name, List<NameRow> siblings, UUID selfId, boolean confirmed) {
 		List<String> similar = OrganizationRules.similarNames(name, siblings, selfId);
-		return similar.isEmpty() ? List.of() : List.of("비슷한 이름이 있습니다: " + String.join(", ", similar)
-				+ ". 같은 대상이면 기존 항목을 쓰세요.");
+		if (!similar.isEmpty() && !confirmed) {
+			throw new BusinessException(ErrorCode.CONFIRMATION_REQUIRED, "similar organization name",
+					List.of(new FieldErrorItem("name", "SIMILAR", "비슷한 이름이 있습니다: " + String.join(", ", similar)
+							+ ". 같은 대상이면 기존 항목을 쓰세요.")));
+		}
 	}
 
 	private static BusinessException hasChildren(String message) {

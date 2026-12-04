@@ -56,10 +56,10 @@ public class OrganizationApiController {
 	}
 
 	public record OrganizationRequest(UUID companyId, @Size(max = 200) String name, @Size(max = 2000) String note,
-			@PositiveOrZero Integer expectedRowVersion) {
+			boolean confirmSimilar, @PositiveOrZero Integer expectedRowVersion) {
 
 		OrganizationCommand toCommand() {
-			return new OrganizationCommand(companyId, name, note, expectedRowVersion);
+			return new OrganizationCommand(companyId, name, note, confirmSimilar, expectedRowVersion);
 		}
 	}
 
@@ -73,11 +73,11 @@ public class OrganizationApiController {
 
 	public record SystemRequest(UUID teamId, @Size(max = 200) String name, @Size(max = 20) String environment,
 			@Size(max = 20) String criticality, @Size(max = 200) String manager, @Size(max = 2000) String note,
-			@Size(max = 2000) String reason, @PositiveOrZero Integer expectedRowVersion) {
+			@Size(max = 2000) String reason, boolean confirmSimilar, @PositiveOrZero Integer expectedRowVersion) {
 
 		SystemCommand toCommand() {
 			return new SystemCommand(new SystemInput(teamId, name, environment, criticality, manager, note), reason,
-					expectedRowVersion);
+					confirmSimilar, expectedRowVersion);
 		}
 	}
 

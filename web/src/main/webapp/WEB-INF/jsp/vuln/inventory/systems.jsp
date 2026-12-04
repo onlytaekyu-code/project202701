@@ -257,6 +257,19 @@
 				<button type="button" class="button button--danger" data-confirm="ok">삭제</button>
 			</div>
 		</dialog>
+		<dialog id="similar-dialog" class="dialog" aria-labelledby="similar-dialog-title">
+			<div class="dialog__header">
+				<h2 id="similar-dialog-title" class="dialog__title">비슷한 이름 확인</h2>
+			</div>
+			<div class="dialog__body">
+				<p id="similar-message"></p>
+				<p class="form-hint">같은 대상이면 취소하고 기존 항목을 쓰세요. 다른 대상이면 그대로 저장할 수 있습니다.</p>
+			</div>
+			<div class="dialog__footer">
+				<button type="button" class="button button--secondary" data-confirm="cancel" data-autofocus>취소</button>
+				<button type="button" class="button button--primary" data-confirm="ok">그래도 저장</button>
+			</div>
+		</dialog>
 <c:set var="pageScript" value="/js/pages/vuln/systems.js"/>
 <%@ include file="/WEB-INF/jsp/layout/app-bottom.jspf" %>
 </html>

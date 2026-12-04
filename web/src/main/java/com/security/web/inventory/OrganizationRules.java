@@ -3,6 +3,7 @@ package com.security.web.inventory;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 import com.security.common.code.vuln.OrganizationStatus;
 import com.security.common.code.vuln.SystemCriticality;
@@ -26,6 +27,8 @@ public final class OrganizationRules {
 	static final int MAX_MANAGER = 100;
 	static final int MAX_NOTE = 1000;
 	static final int MAX_REASON = 1000;
+	/** 정규화 값에서 지울 공백(유니코드 공백 포함). */
+	private static final Pattern WHITESPACE = Pattern.compile("[\\s\\p{Z}]+");
 
 	private OrganizationRules() {
 	}
@@ -35,9 +38,12 @@ public final class OrganizationRules {
 		return ProductNames.display(raw);
 	}
 
-	/** 고유 비교용 이름. */
+	/**
+	 * 고유 비교용 이름: NFKC·소문자에 공백을 모두 지운다. "가상회사 A"와 "가상회사A"는 같은 이름이다
+	 * (2026-12-04 사용자 확인, D-065). 기호가 다른 이름은 비슷한 이름으로 확인만 받는다.
+	 */
 	public static String normalizeName(String raw) {
-		return ProductNames.normalize(raw);
+		return WHITESPACE.matcher(ProductNames.normalize(raw)).replaceAll("");
 	}
 
 	/** 비슷한 이름 비교용 값: 정규화 값에서 글자·숫자만 남긴다. */
@@ -62,13 +68,16 @@ public final class OrganizationRules {
 		}
 	}
 
-	/** 같은 정규화 이름의 형제(자기 자신 제외)가 있는지. */
+	/**
+	 * 같은 정규화 이름의 형제(자기 자신 제외)가 있는지. 저장된 name_norm이 아니라 이름에서 다시 계산한다
+	 * (규칙이 바뀌기 전에 저장한 행도 같은 기준으로 비교).
+	 */
 	public static boolean duplicated(String name, List<NameRow> siblings, UUID selfId) {
 		String norm = normalizeName(name);
-		return siblings.stream().anyMatch(s -> !s.id.equals(selfId) && norm.equals(s.nameNorm));
+		return siblings.stream().anyMatch(s -> !s.id.equals(selfId) && norm.equals(normalizeName(s.name)));
 	}
 
-	/** 공백·기호만 다른 형제 이름(경고용, 자기 자신·같은 이름 제외). */
+	/** 기호만 다른 형제 이름(저장 전 확인용, 자기 자신·같은 이름 제외). */
 	public static List<String> similarNames(String name, List<NameRow> siblings, UUID selfId) {
 		String norm = normalizeName(name);
 		String compact = compactName(name);
@@ -77,8 +86,8 @@ public final class OrganizationRules {
 			return similar;
 		}
 		for (NameRow sibling : siblings) {
-			if (!sibling.id.equals(selfId) && !norm.equals(sibling.nameNorm)
-					&& compact.equals(compactName(sibling.nameNorm))) {
+			if (!sibling.id.equals(selfId) && !norm.equals(normalizeName(sibling.name))
+					&& compact.equals(compactName(sibling.name))) {
 				similar.add(sibling.name);
 			}
 		}
