@@ -1,11 +1,11 @@
 <%@ page contentType="text/html; charset=UTF-8" pageEncoding="UTF-8" trimDirectiveWhitespaces="true" %>
 <%@ taglib prefix="c" uri="jakarta.tags.core" %>
 <%--
-  관리자 요청 목록(AdminRequestPageController, DEV-02, D-056). 관리자만. 관리자 승인은 이 화면에서 한다.
+  관리자 요청 목록(AdminRequestPageController, DEV-02, D-061). 관리자만. 관리자 승인은 이 화면에서 한다.
   - 검토 요청 탭: 검토 요청 상태 공지 판 목록과 편집본(읽기 전용), [승인]·[반려]
     (/api/v1/admin/review-requests, /api/v1/advisory-revisions/{id}/draft·approve·reject)
   - 등록 요청 탭: 작업자의 표준 제품 등록 요청 승인(요청 정보로 표준 제품 등록 또는 기존 제품 연결)·반려
-    (/api/v1/admin/product-requests, D-057)
+    (/api/v1/admin/product-requests, D-062)
   - vuln-requests.js가 서버 값을 textContent로만 넣는다.
 --%>
 <!DOCTYPE html>

@@ -147,7 +147,7 @@
 ## D-008 DB 계정 분리 및 접속 설정
 
 - 날짜: 2026-11-27 (결정 2026-11-27)
-- 상태: 결정
+- 상태: 결정. 일부 대체: 접속 정보 "환경변수 전용"은 D-055(개발 PC는 모듈별 `config/application.properties` 허용)
 - 관련: DEV-00 WP-00-02, 기획안 v0.3 §7(데이터 원칙, DB 역할)·§12.2, CLAUDE.md §4·§8.2, T-28, T-32
 - 충돌 내용: 기획안은 migration(DDL) 계정과 web/collector 런타임 계정을 분리하도록 요구한다. web `application.properties`에는 구 테스트 DB(192.168.56.101, `testuser`) 주소와 기본 비밀번호가 남아 있었고, 주석("환경변수 권장")과 실제 설정(기본 비밀번호 사용)이 맞지 않았다.
 - 대안:
@@ -618,7 +618,7 @@
   1. 현행 개발 대상·기준 문서를 sub01로 바꾼다(§1, §2.1). 이전 계획 문서와 v1.6 지침은 보류 참고로 둔다.
   2. 충돌 처리(§2.2): sub01과 겹치면 sub01을 따른다. sub01이 기존 우선으로 정한 항목(기술 스택, URL·응답 규칙, 디자인 시스템, 패키지·폴더 구조, 인증·인가 체계)은 기존을 따른다.
   3. (2026-12-02 D-043으로 변경: AI가 단위 테스트를 실행해 결과를 보고) 테스트(§0, §6.2, §10, §11): AI는 기능별 JUnit 단위 테스트(`src/test`)를 작성한다. 모든 테스트 실행과 결과 확인은 개발자가 한다. 통합 테스트 모듈·DB/앱 기동 테스트·E2E 스크립트·CI 설정은 AI가 만들지 않는다. hookify `block-test-sources`는 `integration-tests`만 막도록 바꿨고 `block-test-build-run`(test·package 등 Maven 실행, 앱 기동, psql·flyway)은 그대로 둔다.
-  4. db-dev(§8, §13.2): sub01 §8.3에 맞춰 승인된 개발 DB의 스키마·메타데이터 읽기 조회와 migration 검토를 허용한다. 업무 데이터 조회·DML·DDL·migration 실행·운영 DB 접근은 금지한다.
+  4. (대체: D-056, db-dev 삭제) db-dev(§8, §13.2): sub01 §8.3에 맞춰 승인된 개발 DB의 스키마·메타데이터 읽기 조회와 migration 검토를 허용한다. 업무 데이터 조회·DML·DDL·migration 실행·운영 DB 접근은 금지한다.
   5. 불변 제약(§4): sub01 기준으로 바꿨다(웹·서버의 대상 접속 금지, 읽기 전용 오프라인 수집기, 공통 입력 서비스, 스냅샷 기반 판별·자동값 불변, 추정 금지·UNKNOWN, DB 원본, 공지 원본·운영 정보 외부 반출 금지). 이전 계획의 원격 수집·A/M/E·작업 큐 제약은 백업 지침에 남긴다.
   6. 단계(§5)·도구(§13.5): sub01 DEV-00~09 표로 바꿨다. 메뉴는 구현된 단계 화면만 노출한다.
   7. ID 규칙(§6.1): 작업 DEV-xx(세분 DEV-xx-yy), 화면 SCR-xx, 시험 TC-xx. 이전 계획 ID는 "구"를 붙인다(예: 구 WP-02-02). 결정 번호는 D-035부터 이어 쓴다. 검증 목록은 `Doc/CheckList/Project202701_sub01_DEV-xx_개발자검증목록.md`.
@@ -953,7 +953,7 @@
 - 관련: CLAUDE.md §0·§2.1·§6.3·§13.1·§13.3(v1.9), D-043, D-045, D-046, `.claude/settings.json`, `.mcp.json`
 - 결정:
   1. AGENTS.md 삭제 반영: 2026-12-02 저장소에서 삭제되고 `.gitignore` 대상이 된 AGENTS.md는 유지하지 않는다. CLAUDE.md를 단일 지침으로 하고 "두 파일 동일 유지" 규칙과 AGENTS 참조를 정리했다(v1.9). 보관 지침 경로는 실제 위치 `Doc/261202/`로 고쳤다.
-  2. 프로젝트 MCP: 개발자가 가져온 `mcp.json`(이름에 점이 없어 Claude Code가 읽지 않음)은 그대로 두고 같은 내용의 `.mcp.json`을 루트에 만든다. 사용하려면 개발자가 환경변수 `P27_DB_DEV_URL`(개발 DB, 최소 권한 계정)과 `GITHUB_PAT`를 설정하고 Claude Code를 다시 시작해 프로젝트 MCP 서버를 승인한다. 같은 이름의 사용자 범위 서버(db-dev, playwright, chrome-devtools, context7)보다 프로젝트 범위가 우선한다.
+  2. (일부 대체: D-056, db-dev 항목 삭제) 프로젝트 MCP: 개발자가 가져온 `mcp.json`(이름에 점이 없어 Claude Code가 읽지 않음)은 그대로 두고 같은 내용의 `.mcp.json`을 루트에 만든다. 사용하려면 개발자가 환경변수 `P27_DB_DEV_URL`(개발 DB, 최소 권한 계정)과 `GITHUB_PAT`를 설정하고 Claude Code를 다시 시작해 프로젝트 MCP 서버를 승인한다. 같은 이름의 사용자 범위 서버(db-dev, playwright, chrome-devtools, context7)보다 프로젝트 범위가 우선한다.
   3. AI 단위 테스트 실행 권한(D-043 유지): pull로 받은 settings.json은 ask에 Maven 항목이 있어 allow의 테스트 명령이 동작하지 않고(규칙은 deny, ask, allow 순서이며 ask가 allow보다 우선), Wrapper 배포판이 없어 설치된 Maven 3.9.16 형식이 필요하다. 수정안: Maven deny를 `*mvn*` 형식으로 바꾸고 clean 목표와 `PowerShell(*mvn*)`을 추가, ask에서 Maven 항목 제거, allow에 `mvn -o -pl <모듈> -am test`와 `-Dtest=` 형식 추가. 질문을 줄이려고 `WebFetch`(공개 문서)와 `mcp__db-dev`(스키마 읽기, §13.2)를 ask에서 allow로 옮긴다. npm 관련 deny는 D-046과 달리 그대로 둔다(AI 작업에 필요 없음). CLAUDE.md §0의 실행 명령 문구를 허용 형식과 같게 고쳤다.
   4. 작업 방식: AI는 기능별 단위 테스트를 작성하고 실행해 결과를 보고하고, 개발자는 개발자 검증 목록으로 기능을 검증한다(pull 이전 방식). 진행 중 질문은 꼭 필요할 때만 하고 한국어로 한다.
 - 영향 범위: CLAUDE.md(v1.9), 루트 `.mcp.json`(신규), `.claude/settings.json`(개발자 반영, 다른 PC와 공유). 저장소 밖: 개발 PC 환경변수
@@ -996,7 +996,7 @@
   2. 접속 주소는 `localhost:<포트>`다. 포트는 PC마다 다를 수 있다(PostgreSQL 18만 있으면 5432, 다른 버전과 함께 설치하면 예: 5433). 주소·비밀번호는 저장소에 두지 않고 각자의 사용자 환경변수(`MIGRATION_DB_*`, `WEB_DB_*`, `P27_DB_DEV_URL`)로만 준다. 따라서 `application.properties`, `.mcp.json`은 바꾸지 않는다.
   3. 로컬 DB는 `localhost`에서만 접속받도록 한다(`listen_addresses`·`pg_hba.conf` 기본값 유지). 다른 개발자 PC에서 접속하지 않는다.
   4. 두 DB의 데이터는 공유하지 않는다. 같은 migration을 각자 적용하므로 스키마는 같고, 업무 데이터(업로드한 공지 등)는 PC마다 다르다. 개발자 검증 결과를 넘길 때는 어느 PC의 DB인지 함께 적는다.
-  5. db-dev MCP(D-051-2)는 각 PC의 `P27_DB_DEV_URL`이 그 PC의 로컬 DB를 가리킨다. 계정은 `p27_web`(읽기 최소 권한)을 쓴다.
+  5. (대체: D-056, db-dev 삭제) db-dev MCP(D-051-2)는 각 PC의 `P27_DB_DEV_URL`이 그 PC의 로컬 DB를 가리킨다. 계정은 `p27_web`(읽기 최소 권한)을 쓴다.
 - 영향 범위: `Doc/DB/Project202701_sub01_DB_환경_및_계정_명세.md`. 저장소 밖: 개발 PC의 PostgreSQL 18 설치와 환경변수
 - 검증: 각 PC에서 `SELECT version();`이 18이고 `SELECT uuidv7();`이 동작, 명세 4.3 구성 확인, db-migration V001~V005 적용, web 기동·로그인(개발자 수행)
 - 롤백: 공용 개발 DB가 다시 생기면 명세의 서버 항목과 각 PC 환경변수를 그 주소로 바꾼다. 로컬 DB는 명세 8절로 정리
@@ -1027,11 +1027,112 @@
 - 검증(개발자 수행, NOT_RUN): PostgreSQL 13과 18 각각 빈 DB에서 초기 구성 → db-migration V001~V005 적용·재실행 시 추가 적용 없음, `SELECT app.gen_uuid_v7();` 결과의 버전 자리가 7(`substr(id::text, 15, 1) = '7'`), `p27_web`으로 공지 업로드·추출(INSERT 기본값 실행) 정상, `p27_web`이 아닌 PUBLIC에는 EXECUTE 없음
 - 롤백: 변경 전 파일로 되돌리고 PostgreSQL 18 DB를 다시 구성(D-053 원래 결정)
 - 결정자: 사용자(2026-12-03)
-## D-055 sub01 DEV-02-02~DEV-02-04-02 구현 방침 (편집·승인·정정·효력 종료·표준 제품·설정 화면)
+
+## D-055 DB 접속 설정: 모듈별 외부 설정 파일(config/application.properties)
+
+- 날짜: 2026-12-03
+- 상태: 결정 (2026-12-03 사용자 지시: "config/application.properties 방식으로 변경해줘 먼저 관련 지침을 모두 수정하고 소스 수정해줘")
+- 관련: D-008(일부 대체: 접속 정보 환경변수 전용), D-053(개발자별 로컬 DB), CLAUDE.md §8.2·§9, DB 환경 명세 3·5·7·9·10절, README 환경 설정
+- 충돌 내용: D-008은 접속 정보를 환경변수 전용으로 정했다. 개발자별 로컬 DB(D-053)로 바뀌면서 각 PC에서 실행할 때마다 `MIGRATION_DB_*`, `WEB_DB_*`를 입력하거나 사용자 환경변수로 등록해야 해 번거롭다.
+- 대안:
+  1. 환경변수 유지(현행)
+  2. Spring Boot 기본 외부 설정 위치 `./config/application.properties`(실행 디렉터리 기준, Git 제외). 코드 변경 없음
+  3. `application-local.properties` + 프로필 활성화(`spring.profiles.active=local`). 실행마다 프로필 지정 필요
+- 결정: 2안(사용자 선택). D-008의 2안(Git 제외 로컬 설정 파일)을 개발 PC에 한해 채택한다.
+  1. 위치: 실행 모듈 폴더의 `config/application.properties` — `web/config/application.properties`, `db-migration/config/application.properties`. Spring Boot가 기본 설정 위치(`optional:file:./config/`)로 자동으로 읽으므로 `spring.config.import`를 추가하지 않는다(Spring Boot 공식 문서 Externalized Configuration). Eclipse Run Configuration의 기본 작업 디렉터리가 모듈 폴더라 그대로 읽힌다. `java -jar`는 모듈 폴더로 이동해 실행한다.
+  2. 키: Spring Boot 표준 키 `spring.datasource.url`, `spring.datasource.username`, `spring.datasource.password`. 모듈마다 파일이 따로 있으므로 키가 겹치지 않는다.
+  3. 우선순위: 외부 파일이 jar 안의 `application.properties`보다 앞선다. 파일이 있으면 그 값을 쓰고, 없으면 기존 placeholder(`${WEB_DB_URL}` 등)가 환경변수를 읽는다. 둘 다 없으면 기동 실패(기본값 없음 유지). 파일이 있을 때 환경변수로 덮으려면 `SPRING_DATASOURCE_URL` 등 표준 이름을 쓴다.
+  4. 비밀 보호: 파일 위치를 `.gitignore`에 경로를 고정해 등록한다(`/web/config/`, `/db-migration/config/`, 잘못 둘 때를 대비해 `/config/`·`/collector/config/`도). `config` 패키지·리소스 폴더까지 제외하지 않도록 `config/` 전역 패턴은 쓰지 않는다. 파일은 개발자 PC 전용이며 서버·운영에는 두지 않고 환경변수를 쓴다.
+  5. 바꾸지 않는 것: jar 안 `application.properties`의 placeholder와 기본값 없음, 계정 분리(D-008), 보류 계획 collector 모듈 설정. (db-dev MCP의 `P27_DB_DEV_URL`은 D-056으로 삭제)
+- 영향 범위: `.gitignore`, `web`·`db-migration` `src/main/resources/application.properties`(주석만), CLAUDE.md §8.2, DB 환경 명세, README. Java 코드 변경 없음
+- 검증(개발자 수행, NOT_RUN): 환경변수 없이 `db-migration/config/application.properties`만 둔 상태로 MigrationApplication 실행 → V001~V005 적용, `web/config/application.properties`로 웹 기동·로그인, `git status`에 두 파일이 나타나지 않음
+- 롤백: 두 `config/` 폴더를 지우고 환경변수로 실행(D-008 방식). `.gitignore` 항목과 주석은 그대로 두어도 동작에 영향 없음
+- 결정자: 사용자(2026-12-03)
+
+## D-056 db-dev MCP 삭제
+
+- 날짜: 2026-12-03
+- 상태: 결정 (2026-12-03 사용자 지시: "db-dev MCP 사용 안하고 있었네 관련으로 모두 삭제 해줘")
+- 관련: D-034-4·D-051-2·D-053-5(대체), D-055, CLAUDE.md §0·§8·§13.2·§13.4·§13.5, sub01 §8.3(설계서 표), `Doc/mcp_list.txt`
+- 충돌 내용: 프로젝트 MCP에 db-dev(PostgreSQL 읽기 조회)가 등록되어 있었으나 `P27_DB_DEV_URL`을 설정한 PC가 없어 연결된 적이 없다(2026-12-03 세션에서 연결 실패 확인). 지침은 db-dev를 AI의 DB 접속 예외로 두고 있었다.
+- 결정: db-dev와 관련 설정·지침을 삭제한다.
+  1. 설정: `.mcp.json`, `mcp.json`의 `db-dev` 서버, `.claude/settings.json`·`settings_1.json`의 `mcp__db-dev` 허용, `.claude/settings.local.json`의 `enabledMcpjsonServers` 항목을 지운다.
+  2. 지침: CLAUDE.md §0의 DB 접속 예외를 없애고, AI는 DB에 접속하지 않는다. 스키마는 migration·Mapper 원본과 데이터 사전으로 확인하고, 실제 DB 상태는 개발자에게 비식별 조회 결과를 요청한다. §13 MCP는 5개로 정리한다.
+  3. 문서: DB 환경 명세 3.3절, `Doc/mcp_list.txt` 항목을 지운다.
+  4. sub01 설계서 §8.3 도구 표의 "db-dev MCP" 행을 세 사본(md, docx 표 행, pptx 118쪽 표와 슬라이드 노트) 모두에서 지운다(2026-12-03 사용자 지시 "설계서 세 사본도 같이 수정해줘"). docx·pptx는 줄무늬 배경을 유지하도록 아래 행 내용을 한 칸씩 올리고 마지막 행을 지웠다. 고치지 않은 것: 개발자 검증목록(DEV-00~DEV-02-01)의 db-dev 행은 당시 기록이라 유지한다. 보관 자료(`Doc/261202/`)도 유지한다.
+- 영향 범위: 설정 파일 5개, CLAUDE.md, DB 환경 명세, `Doc/mcp_list.txt`, 이 파일. 제품 코드 변경 없음
+- 검증: Claude Code 재시작 후 MCP 목록에 db-dev가 없음(개발자 확인)
+- 롤백: 삭제 전 설정·지침을 Git 이력에서 복원
+- 결정자: 사용자(2026-12-03)
+
+## D-057 개발 PC 웹 실행 간소화 (Spring Boot DevTools, Eclipse 공유 실행 설정)
+
+- 날짜: 2026-12-03
+- 상태: 결정 (2026-12-03 사용자 지시: "devtools를 추가해주고 톰캣실행을 편하게 수정해줘")
+- 관련: CLAUDE.md §3.3(의존성 승인), D-055(config/application.properties, 작업 디렉터리), README "Eclipse에서 빌드 없이 웹 실행", `Doc/docs/dependency-lock.md` 3절
+- 충돌 내용: 화면을 확인하려면 `package` 후 `java -jar`로 WAR를 띄워야 했고, 코드를 고칠 때마다 빌드·재기동이 필요했다.
+- 대안:
+  1. Eclipse에서 `WebApplication` 직접 실행 + 수동 재시작(의존성 추가 없음)
+  2. 1안 + `spring-boot-devtools`(자동 재시작, JSP·정적 리소스 캐시 끄기)
+  3. Eclipse Servers 뷰의 외부 Tomcat 11 배포: Tomcat 별도 설치, 설정 파일 위치(D-055)가 Tomcat 실행 폴더 기준으로 바뀌어 제외
+- 결정: 2안.
+  1. 의존성: web `pom.xml`에 `org.springframework.boot:spring-boot-devtools`(버전 Boot 부모 관리 4.0.10, `optional`). optional이라 다른 모듈로 전이되지 않고, maven-war-plugin과 spring-boot-maven-plugin repackage 결과(WAR)에 들어가지 않는다. `java -jar` 실행은 DevTools가 운영 실행으로 보고 꺼진다(Spring Boot 공식 문서 Developer Tools·Maven Plugin Packaging). Apache-2.0, 전이 의존성은 이미 있는 `spring-boot`·`spring-boot-autoconfigure`.
+  2. 설정: `spring.devtools.livereload.enabled=false`. LiveReload 서버(35729 포트)를 열지 않는다. DevTools 기본값 중 오류 상세 노출 항목은 `application.properties`에 명시한 `spring.web.error.* = never`가 우선해 바뀌지 않는다. JSP 수정 감지·정적 리소스 캐시 끄기·세션 유지(재시작 후 로그인 유지)는 DevTools 기본값을 쓴다.
+  3. 실행 설정: 공유 Eclipse 실행 설정 `web/project202701-web (dev).launch` — 메인 `com.security.web.WebApplication`, 작업 디렉터리 `${workspace_loc:project202701-web}`(D-055 설정 파일·JSP 위치), m2e 클래스패스, 테스트 코드 제외, UTF-8. 접속 정보는 넣지 않는다.
+- 영향 범위: `web/pom.xml`, `web/src/main/resources/application.properties`(설정 1줄), 실행 설정 파일 신규, README, dependency-lock. Java 코드 변경 없음. 운영 WAR 내용 변화 없음
+- 제한: 멀티 모듈에서 DevTools 재시작 클래스로더로 클래스 로딩 문제가 날 수 있다(공식 문서 주의). 생기면 실행을 다시 시작하고, 반복되면 `META-INF/spring-devtools.properties`로 조정을 검토한다. AI 오프라인 단위 테스트(`-o`)는 개발자가 Eclipse에서 devtools를 내려받은 뒤 실행했다(아래).
+- 검증(개발자 수행, NOT_RUN): (1) Eclipse Maven 갱신 후 `project202701-web (dev)` 실행·로그인 (2) JSP·JS 수정 후 새로고침 반영 (3) Java 수정 저장 시 자동 재시작·로그인 유지 (4) `clean package` 후 WAR의 `WEB-INF/lib`·`WEB-INF/lib-provided`에 `spring-boot-devtools`가 없음 (5) `dependency:tree`에서 devtools가 web에만 있음
+- AI 단위 테스트(2026-12-03, 개발자 Eclipse Maven 갱신 후): `./mvnw.cmd -o -pl web -am test` → BUILD SUCCESS, web 14개 클래스 122건 통과(실패 0, 오류 0, 건너뜀 0). common·persistence는 테스트 없음
+- Eclipse 루트 프로젝트 정리(2026-12-03, Git 제외 IDE 설정): 루트 `project202701`(packaging=pom)에 남아 있던 예전 Dynamic Web 6.0·Java 설정 때문에 `/project202701/web/...` 경로로 JSP 오류(`jakarta.tags.core`, `HttpServlet` 상위 클래스)가 표시됐다. 루트 `.project`를 Maven 성질만 남기고 `.classpath`와 Web·Java·JS `.settings`를 지웠으며, 남아 있던 작업공간 오류 기록(`.metadata/.../projects/project202701/.markers`)을 Eclipse 종료 후 지웠다. 개발자가 Maven 갱신 후 오류 없음을 확인했다. JSP는 `project202701-web` 프로젝트에서 연다
+- 롤백: POM 의존성·설정 1줄·launch 파일 삭제
+- 결정자: 사용자(2026-12-03)
+
+## D-058 개발 PC 자동 로그인 (로그인 화면 건너뛰기)
+
+- 날짜: 2026-12-03
+- 상태: 결정 (2026-12-03 사용자 지시: "빠른 테스트를 위해 … 로그인 페이지 다음 화면으로 바로 띄워줘")
+- 관련: CLAUDE.md §9.1(인증·인가), D-019~D-023(인증·세션·역할), D-055(config/application.properties), D-057(Eclipse 실행 설정)
+- 충돌 내용: 개발 중 화면을 확인할 때마다 로그인해야 한다. 인증을 끄면 권한·CSRF·감사 동작이 실제와 달라지고 운영에 남을 위험이 있다.
+- 대안:
+  1. 인증 비활성화(permitAll): 권한·화면 동작이 실제와 달라지고 운영 반영 위험이 커서 제외
+  2. 브라우저 자동 완성·북마크로 로그인 반복: 코드 변경 없음, 사용자가 원한 "바로 띄우기"가 아님
+  3. 개발 전용 필터가 지정 계정으로 일반 로그인과 같은 세션을 만든다(인가·CSRF·메서드 보안은 그대로)
+- 결정: 3안.
+  1. `DevAutoLoginFilter`(web `com.security.web.security`): Spring Security 필터 직전(`SecurityFilterProperties.DEFAULT_FILTER_ORDER - 1`)에 실행. loopback 요청·GET·세션 미인증일 때만 `AppUserDetailsService`로 계정을 읽고, 비활성·잠금이면 건너뛰고, `LoginEventService.recordSuccess`로 감사 기록 후(실패 시 로그인 안 함) 세션 ID 변경·유휴 만료 적용·SecurityContext 저장. 정적 리소스·`/api/`·`/error`·POST는 처리하지 않는다. `/login?logout` 등 안내가 붙은 로그인 화면은 그대로, 파라미터 없는 `/login`은 첫 화면으로 보낸다.
+  2. `DevAutoLoginConfiguration`: `@Profile("dev")` + `app.dev.auto-login.login-id` 설정이 있을 때만 등록. `app.display.environment`가 DEV가 아니면 기동 실패, 로그인 ID 형식이 틀려도 기동 실패. 기동 시 경고 로그를 남긴다.
+  3. 실행 설정 `web/project202701-web (dev, auto-login).launch`: D-057 실행 설정에 `-Dspring.profiles.active=dev`만 더했다. 로그인 ID는 Git 제외 파일 `web/config/application.properties`에 개발자가 적는다(저장소 파일에 계정 값을 두지 않음).
+- 영향 범위: web Java 2개 신규, 단위 테스트 1개 신규, 실행 설정 1개 신규, README. 기존 인증 설정(SecurityConfiguration)·DB·의존성 변경 없음. dev 프로필이 없으면 빈이 만들어지지 않아 운영 동작 변화 없음
+- 제한: 자동 로그인 감사 기록은 일반 로그인과 같은 LOGIN/SUCCESS로 남는다(구분 표시 없음). 로그아웃 후 첫 화면 주소로 가면 다시 로그인된다.
+- AI 단위 테스트: `DevAutoLoginFilterTest` 12건(loopback·IPv6·외부 IP 거부, `/login` 이동, 안내 화면 유지, POST·정적·API 제외, 기존 세션 유지, 세션 ID 변경, 없는·비활성·잠금 계정, 계정 조회 DB 오류 시 로그인 화면, 감사 실패, 이름 조회 없는 loopback 판별). `./mvnw.cmd -o -pl web -am test` → BUILD SUCCESS, web 134건 통과(실패 0, 오류 0, 건너뜀 0)
+- 검증(개발자 수행, NOT_RUN): (1) 설정 한 줄 추가 후 `(dev, auto-login)` 실행 → `/` 접속 시 첫 화면, 헤더에 지정 계정 표시 (2) 기존 `(dev)` 실행은 로그인 화면 (3) 다른 PC에서 접속 시 로그인 화면 (4) 감사 로그에 LOGIN/SUCCESS 기록 (5) `WEB_DISPLAY_ENVIRONMENT=TEST`로 `(dev, auto-login)` 실행 시 기동 실패
+- 롤백: 신규 Java 2개·테스트·launch 파일 삭제, config 파일의 설정 줄 삭제
+- 결정자: 사용자(2026-12-03)
+
+## D-059 AI의 개발 PC 로컬 DB 접근·웹 프로세스 종료 허용
+
+- 날짜: 2026-12-03
+- 상태: 승인 (2026-12-03 사용자 선택: "개발 DB 읽기·쓰기 허용", "웹 프로세스만 종료 허용"). D-056(AI DB 접속 금지)을 대체하고 D-055의 "AI는 config 파일을 읽지 않는다"를 대체한다. D-055의 접속 정보 위치·Git 제외·저장소 파일에 접속 정보 금지는 유지
+- 관련: CLAUDE.md v2.0 §0·§8·§8.2, D-055, D-056, D-058(자동 로그인 계정 확인 과정에서 결정)
+- 충돌 내용: 자동 로그인 계정이 DB에 있는지, 웹이 어느 DB에 붙었는지 AI가 확인하지 못해 개발자가 매번 조회해야 했다.
+- 대안: (1) 현행 유지(개발자 조회) (2) 조회만 허용 (3) 조회·데이터 변경 허용, DDL·migration 금지 (4) DDL·migration 포함 전부 허용
+- 결정: (3).
+  1. 범위: 개발 PC 로컬 DB(`localhost`·`127.0.0.1`의 `project202701`)만. psql(이 PC의 PostgreSQL 13 클라이언트)로 SELECT·INSERT·UPDATE·DELETE
+  2. 금지: DDL·GRANT/REVOKE, migration 실행, `flyway_schema_history` 변경, append-only 보호 우회, 운영·서버·원격 DB
+  3. 접속 정보: `web/config/application.properties`, `db-migration/config/application.properties` 읽기 허용. 비밀번호는 `PGPASSWORD` 환경변수로만 넘기고 출력·로그·문서에 남기지 않는다
+  4. 데이터 변경 전 대상·SQL을 사용자에게 알리고 한 트랜잭션으로 처리한다
+  5. 프로세스: 실행 중인 `com.security.web.WebApplication` Java 프로세스 종료만 허용. Eclipse 등은 제외. 재시작은 개발자
+- 영향 범위: CLAUDE.md, `.claude/settings.json`(deny `Bash(psql:*)` 삭제, allow `psql -h localhost`·`psql -h 127.0.0.1`과 두 config 파일 Read 추가)
+- 롤백: settings.json deny 복원·allow 삭제, CLAUDE.md v1.9 문구 복원, 이 결정을 "대체됨"으로 표시
+- 결정자: 사용자(2026-12-03)
+
+---
+
+## D-060 sub01 DEV-02-02~DEV-02-04-02 구현 방침 (편집·승인·정정·효력 종료·표준 제품·설정 화면)
 
 - 날짜: 2026-12-03
 - 상태: 구현 기록 (IMPLEMENTED, 개발자 검증 대기). D-047·D-049·D-050·D-052 범위 안의 AI 설계 선택
-- 번호 변경(2026-12-03 사용자 지시): 처음 D-053으로 기록했으나 main의 D-053(개발자별 로컬 DB)·D-054(PostgreSQL 13 이상 호환)와 겹쳐 D-055로 바꿨다. 검증 목록·데이터 사전도 함께 바꿨다.
+- 번호 변경(2026-12-04 사용자 결정 "새로 개발한 것은 main 뒤에 붙인다"): sm 브랜치에서 D-055로 기록했으나 main의 D-055(DB 접속 설정)~D-059와 겹쳐 D-060으로 바꿨다. 같은 이유로 sm의 D-056~D-059는 D-061~D-064가 되었다. 코드 주석·검증 목록·데이터 사전·V011~V013도 함께 바꿨다. 이미 적용된 V010의 주석과 테이블 설명(`COMMENT ON TABLE product_request`, DB에 저장됨)에 남은 `D-057`은 D-062를 가리킨다(적용된 migration은 수정하지 않는다, CLAUDE.md §8.2). 검증 목록 `Project202701_sub01_DEV-02_개발자검증목록.md`의 VERIFIED 결과 기록은 번호만 바꿨다.
+- 번호 변경(2026-12-03 사용자 지시): 처음 D-053으로 기록했으나 main의 D-053(개발자별 로컬 DB)·D-054(PostgreSQL 13 이상 호환)와 겹쳐 D-060로 바꿨다. 검증 목록·데이터 사전도 함께 바꿨다.
 - 관련: sub01 DEV-02, SCR-04·SCR-05·SCR-17, §4.1~§4.4·§6.1·§6.3, TC-04~06·TC-12, D-047, D-049, D-050, D-052, D-054
 - 내용:
   1. DB(V006~V009, 새 migration만 추가하고 V001~V005는 바꾸지 않음). D-054에 따라 PostgreSQL 13 이상에서 동작하게 쓰고, 기본 키 기본값은 `gen_uuid_v7()`(V001 정의)이다. 18 전용 `uuidv7()`은 쓰지 않는다. 함수 EXECUTE 권한은 main의 V002가 `p27_web`에 준다. 그 밖에 쓴 기능(`string_agg ... ORDER BY`, `COLLATE "C"`, `ON CONFLICT`, 부분 유일 인덱스, `FOR UPDATE OF`, `jsonb_typeof`, `pg_column_size`)은 13 이전부터 있다:
@@ -1090,14 +1191,14 @@
 
 ---
 
-## D-056 관리자 요청 목록 화면(검토 요청·등록 요청)과 추출 검토 화면 보완
+## D-061 관리자 요청 목록 화면(검토 요청·등록 요청)과 추출 검토 화면 보완
 
 - 날짜: 2026-12-03
 - 상태: 구현 기록 (IMPLEMENTED, 개발자 검증 대기). 사용자 지시에 따른 화면·메뉴 변경
 - 사용자 지시(2026-12-03):
   - "공지추출검토 오른쪽 탭(원문·추출 결과·편집…)과 하단 버튼은 아래로 내려도 보이게 고정, 비교 탭에 제조사/제품명 변경 표시, 편집 탭에 출처 자동 기입"
   - "관리 아래에 요청 목록을 따로 만들어 등록 요청과 검토 요청을 두고, 모든 관리자 승인은 여기서 관리"
-- 관련: sub01 SCR-04·SCR-05·SCR-17, D-049, D-052, D-055(13항 화면·메뉴 중 설정 화면의 등록 요청 탭을 이 결정으로 옮김)
+- 관련: sub01 SCR-04·SCR-05·SCR-17, D-049, D-052, D-060(13항 화면·메뉴 중 설정 화면의 등록 요청 탭을 이 결정으로 옮김)
 - 내용:
   1. 추출 검토 화면(SCR-04):
      - 오른쪽 탭 머리줄은 스크롤해도 위에 고정(`tabs--sticky`), 편집 탭 하단 버튼 줄은 아래에 고정(`sticky-actions`).
@@ -1124,12 +1225,12 @@
 
 ---
 
-## D-057 제품 등록 요청에 표준 제품 정보를 함께 받고, 승인하면 바로 등록
+## D-062 제품 등록 요청에 표준 제품 정보를 함께 받고, 승인하면 바로 등록
 
 - 날짜: 2026-12-03
 - 상태: 사용자 결정 + 구현 기록 (IMPLEMENTED, 개발자 검증 대기)
 - 사용자 지시(2026-12-03): "등록 요청은 표준 제품을 등록하는 것이고 표준 제품 등록은 관리자 승인을 받기로 했는데, 승인할 때 표준 제품을 연결하는 것이 어색하다. 등록 요청할 때 표준 제품 필수 정보와 메모를 입력하고, 승인하면 바로 등록되게."
-- 관련: sub01 SCR-04·SCR-17, §6.1(product_master), D-047-6(일부 대체), D-050, D-052-7, D-056
+- 관련: sub01 SCR-04·SCR-17, §6.1(product_master), D-047-6(일부 대체), D-050, D-052-7, D-061
 - D-047-6과의 관계: 표준 제품은 여전히 관리자 승인으로만 생기고, 등록 뒤 작업자가 편집 탭에서 표준 제품을 검색해 연결하는 흐름도 그대로다(관리자 승인으로 편집본에 자동 연결하는 안은 구현 후 사용자 지시로 뺐다, 아래 4).
 - 내용:
   1. 등록 요청(작업자, 추출 검토 편집 탭 [등록 요청]): 원문 제조사·제품명(행 값 그대로)과 함께 등록할 표준 제품의 제조사명·제품명(원문으로 미리 채움)·분류·버전 비교 방식·생략 자리 처리(숫자 점일 때)를 필수로, CPE·PURL을 선택으로, 메모를 적는다. 서버는 표준 제품 등록과 같은 규칙(`ProductRules.errors`)으로 검사하고, 같은 정규화 이름의 표준 제품이 이미 있으면 409(검색해 연결하라는 안내)로 거부한다. 같은 판·같은 원문 이름의 대기 요청이 있으면 그 요청을 돌려준다(기존 멱등 유지).
@@ -1149,7 +1250,61 @@
 - 롤백: 코드 되돌림. V010 적용 후에는 새 migration으로 컬럼·제약을 지운다(요청 데이터는 남김).
 - 결정자: 박소명(요청·승인 방식 지시, 자동 연결 제외), Claude Code(세부 구현)
 
----
+## D-063 sub01 DEV-03 착수 결정 (조직·시스템·자산·설치 제품·공통코드)
+
+- 날짜: 2026-12-04
+- 상태: 결정 (2026-12-04 사용자 결정 "전부 권장안으로 하자 DEV-03 다 해라")
+- 관련: sub01 DEV-03, SCR-07·SCR-08·SCR-17(공통코드), §2.1·§2.2·§4.3·§5.1·§6.1·§6.3, TC-07·TC-08, D-033, D-047-10, D-050, D-052-8, D-062
+- 결정:
+  1. 진행: DEV-03-01 조직·시스템(SCR-07) → DEV-03-02 자산·설치 제품 수동 입력(SCR-08) → DEV-03-03 공통코드 탭(SCR-17)을 한 번에 구현한다. 개발자 검증 목록은 `Doc/CheckList/Project202701_sub01_DEV-03_개발자검증목록.md` 하나로 만든다.
+  2. 조직 구조: 회사 > 팀 > 시스템 3단 고정(팀 없이 회사 바로 아래 시스템 불가). 이관은 시스템을 다른 팀(다른 회사의 팀 포함)으로 옮기는 것만 허용하며 시스템 ID·코드는 바뀌지 않는다. 팀 자체의 회사 이관은 두지 않는다.
+  3. 삭제: 하위 항목(회사→팀, 팀→시스템, 시스템→자산, 자산→설치 제품)이 없을 때만 관리자가 물리 삭제한다. 있으면 409로 거부하고 상태 변경으로 안내한다. 설치 제품은 삭제하지 않고 상태(폐기)로만 관리한다.
+  4. 시스템 중지·폐기: 소속 자산·설치 제품 수를 보여 주고 확인을 받은 뒤 시스템 상태만 바꾼다(사유 필수). 자산 상태는 자동으로 바꾸지 않는다. 신규 점검 제외는 시스템 상태로 판단하고(DEV-05), 과거 결과는 그대로 조회한다.
+  5. 권한: 회사·팀·시스템·자산·설치 제품 등록·수정·상태 변경은 작업자 이상, 삭제와 공통코드 관리는 관리자, 조회는 조회자·감사자.
+  6. 조직 범위 인가: 이번에는 역할만 검사하고 모든 조직을 조회할 수 있게 한다. 사용자별 회사·팀 범위 제한은 운영 적용 전에 따로 결정한다(미결정 항목 유지).
+  7. OS: 자산 OS는 설치 제품 행(분류 OS)으로 저장해 점검 대상에 포함한다. 자산 목록의 OS 칸은 그 행을 보여 줄 뿐 따로 저장하지 않는다.
+  8. 임시 논리 자산: 자산 유형 `LOGICAL`로 만든다. 논리 자산의 설치 제품은 [실제 자산으로 이동](같은 시스템의 실제 자산)으로 옮기고 이동 내역을 이력에 남긴다.
+  9. 표준 제품 없는 설치 제품: 원문 제조사·제품명으로 저장하고 "미매핑"으로 표시한다(점검에서는 확인 필요). 작업자는 제품 등록 요청(D-062)을 남길 수 있다. 원문 이름이 여러 표준 제품에 맞으면 자동으로 연결하지 않고 "확인 필요"로 둔다.
+  10. 버전: 원본 문자열을 그대로 저장한다. 미확인은 NULL+UNKNOWN이며 0이나 "최신"으로 저장하지 않는다. 표준 제품 버전 비교 방식과 형식이 맞지 않으면 저장은 하고 "비교 불가" 경고만 보인다(점검에서는 확인 필요).
+  11. 설치 제품 상태: 사용·미사용·폐기와 점검 포함(Y/N)을 따로 둔다. 점검 제외는 사유 필수, 미사용은 근거 필수(§4.3 미사용 판정 근거). 확인일은 날짜 또는 "미상" 명시가 필수다.
+  12. 공통코드 탭: 공통코드 테이블로 관리하는 것은 제품 분류(V006 `product_category`)와 자산 유형 두 가지다. 환경(운영/개발/검증/DR)·운영 상태·중요도는 enum 고정. 코드 값은 바꿀 수 없고 라벨·순서만 수정하며 삭제는 없다. 비활성은 사용 중 건수를 보여 주고 허용하며, 기존 데이터는 그대로 두고 신규 선택 목록에서만 뺀다.
+  13. 목록 정렬: DEV-03에서 새로 만드는 목록(시스템, 자산)에 허용 필드 정렬을 적용한다. DEV-01/02 기존 목록은 DEV-09에서 맞춘다.
+- AI 진행 사항(질문 없이 적용):
+  1. migration은 V011(조직·시스템), V012(자산·설치 제품), V013(공통코드 관리)으로 추가한다. 테이블 이름은 §6.1(`company`, `organization_team`, `system_master`, `asset`, `asset_software`, `asset_history`, `asset_software_history`)을 쓰고, 조직 변경 이력은 `organization_history`(append-only)에 남긴다. PK는 `gen_uuid_v7()`.
+  2. 표시 코드 `SYS-000001`, `AST-000001`은 DB 시퀀스로 만든 불변 순번이다. 이름 중복은 부모 범위 안에서 정규화한 이름(NFKC·소문자·공백 정리, 표준 제품과 같은 규칙)으로 검사하고, 공백·기호만 다른 비슷한 이름은 경고만 한다.
+  3. 같은 시스템 안에서 호스트명이 겹치면 409, 다른 시스템에 같은 호스트명이 있으면 경고만 한다. IP는 여러 개(최대 16)를 형식 검사·정규화해 저장하고 식별 키로 쓰지 않는다. 포트는 1~65535(최대 16).
+  4. `instance_key`는 서버가 만든다(표준 제품 또는 원문 제조사·제품명, 설치 경로, 패키지명의 정규화 값 SHA-256). 같은 자산 안에서 겹치면 409(설치 경로·패키지명으로 구분 안내).
+  5. 수동 입력은 `POST /api/v1/inventory/manual` 공통 DTO로 만들어 DEV-04 엑셀 입력이 재사용하게 하고 값의 출처(MANUAL/XLSX/COLLECTOR)를 기록한다.
+  6. 동시 수정은 `row_version`(expectedRowVersion)으로 막고 충돌 시 409. 과거 점검 스냅샷 동결은 DEV-05 `check_run`에서 하고, DEV-03은 ID 불변과 변경 이력까지 맡는다.
+  7. SCR-07 수집기 다운로드 링크, SCR-08 [엑셀 등록]·[JSON 등록]은 DEV-03에서 숨긴다(DEV-04/07에서 추가).
+  8. 메뉴: "대상 > 회사·팀·시스템"(`/vuln/systems`), "대상 > 자산·제품"(`/vuln/inventory`), 취약점 설정에 [공통코드] 탭.
+  9. API 경로: 회사·팀·시스템은 설계서대로 `/api/v1/companies`, `/api/v1/teams`, `/api/v1/systems`. 자산·설치 제품은 보류 계획 컨트롤러(`/api/v1/assets`, `legacy-assets` 프로필)와 겹치지 않게 `/api/v1/inventory/assets`, `/api/v1/inventory/software`, `/api/v1/inventory/manual`을 쓴다(설계서 `POST /assets`, `PATCH /software/{id}/status`에 대응).
+- 영향 범위: migration V011~V013, persistence(inventory 패키지), web(inventory 패키지·API·화면 2개·설정 탭), 메뉴, 경로 인가(감사자 조회), 개발자 검증 목록
+- 검증: `Doc/CheckList/Project202701_sub01_DEV-03_개발자검증목록.md` (구현 기록 D-064)
+- 롤백: 착수 전 결정이므로 결정 기록 갱신
+- 결정자: 박소명
+
+## D-064 sub01 DEV-03 구현 기록 (조직·시스템·자산·설치 제품·공통코드)
+
+- 날짜: 2026-12-04
+- 상태: 구현 기록 (IMPLEMENTED, 개발자 검증 대기)
+- 관련: D-063(결정 전부 적용), sub01 DEV-03, SCR-07·SCR-08·SCR-17, TC-07·TC-08, 검증 목록 `Doc/CheckList/Project202701_sub01_DEV-03_개발자검증목록.md`
+- 구현 내용:
+  1. migration: V011 `company`·`organization_team`·`system_master`(시퀀스 `SYS-000001`)·`organization_history`, V012 `asset_type`(초기 6개, `LOGICAL` 예약)·`asset`(시퀀스 `AST-000001`)·`asset_history`·`asset_software`·`asset_software_history`, V013 `product_category` 예약·잠금 컬럼(`OS` 예약)과 `code_history`. 이력 테이블은 append-only 트리거, 웹 계정은 컬럼 단위 권한(표시 코드·팀의 회사 UPDATE 권한 없음). 적용된 V001~V010은 바꾸지 않았다. 사본 `Doc/DB/sql`, 데이터 사전·환경 명세 갱신.
+  2. API (`/api/v1`): `GET /org/tree`, 회사 `/companies`, 팀 `/teams`, 시스템 `/systems`(목록·상세·POST·PUT·`PATCH /{id}/status`·`DELETE ?expectedRowVersion=`), 자산 `/inventory/assets`(목록·상세·POST·PUT·PATCH status·DELETE), 설치 제품 `GET /inventory/software/{id}`·`POST /inventory/manual`(등록·수정 공통 DTO, 출처 MANUAL)·`PATCH /inventory/software/{id}/status`·`POST /inventory/software/{id}/move`, 공통코드 `GET /codes/{group}`·`/admin/codes/{group}[/{code}[/status]]`(group: `product-category`, `asset-type`).
+  3. 권한: 서비스 `@PreAuthorize`로 조회는 VIEWER·AUDITOR, 등록·수정·상태는 OPERATOR, 삭제·공통코드는 ADMIN. 감사자 조회를 위해 `SecurityConfiguration`에 GET 경로 인가(`INVENTORY_READ_PATHS`)를 추가했다. 쓰기는 CSRF 검증 그대로.
+  4. 업무 규칙: 이름 정규화 중복 409·비슷한 이름 경고, 시스템 이관(MOVE 이력, 대상 팀·회사 사용 중), 폐기 시스템에 자산 등록·이관 409(SYSTEM_RETIRED), 하위 항목이 있으면 삭제 409(HAS_CHILDREN), 같은 시스템 호스트명 409·다른 시스템 경고, IP 정규화(RFC 5952, 최대 16), 자산 등록 시 OS를 분류 OS 설치 제품 행으로 저장, 설치 제품 표준 제품 매핑(선택 제품은 사용 중이어야 함, 미선택이면 별칭·이름 일치 1개만 자동 연결, 0개 UNMAPPED, 여러 개 AMBIGUOUS), 버전 원문 보존·미확인 NULL·숫자 점 형식 불일치 "비교 불가" 경고, `instance_key` 서버 생성(SHA-256), 자산당 설치 제품 1,000개 상한, 미사용 근거·점검 제외 사유·확인일(또는 미상) 필수, 논리 자산에서 같은 시스템 실제 사용 중 자산으로만 이동, 설치 제품이 있는 실제 자산은 LOGICAL로 못 바꿈. 공통코드는 코드 불변·예약 코드 사용 중지 409(RESERVED)·사용 중 코드 사용 중지는 건수 확인(CONFIRMATION_REQUIRED) 후 허용. 모든 변경은 `expectedRowVersion` 확인(불일치 409)과 이력·감사 기록을 같은 트랜잭션에서 한다.
+  5. 화면: `vuln/inventory/systems.jsp`·`systems.js`(조직 트리·시스템 목록·상세·대화상자), `vuln/inventory/inventory.jsp`·`inventory.js`(자산 목록·상세·설치 제품·이력·이동), 공통 `inventory-common.js`, 코드 라벨 `code-labels.jspf`, 취약점 설정 [공통코드] 탭(`vuln-settings-codes.js`). 서버 값은 textContent로만 넣는다. [엑셀 등록]·[JSON 등록]·수집기 다운로드는 두지 않았다(D-063 AI-7). 메뉴 "대상 > 회사·팀·시스템", "대상 > 자산·제품".
+  6. 목록 정렬은 공통 `SortRules`(허용 필드만, Mapper `<choose>` 고정 SQL)로 시스템·자산 목록에 적용했다. 기존 DEV-01/02 목록은 DEV-09에서 맞춘다(D-063-13).
+- 변경 파일:
+  - common: `AuditAction`, `AuditObjectType`, `code/vuln`의 `AssetStatus`·`CodeGroup`·`InventorySource`·`OrganizationStatus`·`SoftwareMappingStatus`·`SoftwareStatus`·`SystemCriticality`·`SystemEnvironment`·`SystemStatus`·`VersionStatus`(신규)
+  - persistence `inventory`: `OrganizationMapper`, `InventoryMapper`, `CodeMapper`(Java·XML), `InventoryRows`, `InventoryWrites`(신규)
+  - web: `inventory` 패키지(`OrganizationRules`·`AssetRules`·`SoftwareRules`·`CodeRules`·`InventoryModels`·`InventorySupport`·`OrganizationService`·`InventoryService`·`CodeService`, 신규), `api/inventory`(컨트롤러 3개, 신규), `InventoryPageController`(신규), `support/SortRules`(신규), `ProductRules`(`validCpe`·`validPurl` 공개), `NavItem`, `SecurityConfiguration`, `VulnSettingsPageController`(주석), JSP 3개·JSPF 1개, JS 4개(신규)·`vuln-settings.js`, `settings.jsp`, `app.css`
+  - 테스트: `OrganizationRulesTest`, `AssetRulesTest`, `SoftwareRulesTest`, `CodeRulesTest`, `SortRulesTest`, `InventoryMapperXmlTest`(신규), `NavItemTest`(1개 추가)
+- 검증: 단위 테스트 AI 실행 `mvn -o -pl web -am test` → 215개 통과(실패 0·오류 0·건너뜀 0, BUILD SUCCESS). `InventoryMapperXmlTest`는 DB 없이 Mapper XML 구문, 인터페이스 메서드와 statement 대응, 표본 인자로 만든 SQL의 `#{}` 경로를 확인한다(실제 SQL 실행·컬럼명·권한은 확인하지 못함). INSERT/UPDATE 컬럼과 V011~V013 컬럼 권한은 소스로 대조했다. JS는 `node --check`. migration 적용·화면·권한은 NOT_RUN (개발자 수행 예정, 검증 목록 A~H).
+- 제한: 조직 범위 인가는 역할만 검사한다(D-063-6, 미결정 유지). 과거 점검 스냅샷 동결은 DEV-05. 엑셀·JSON 입력은 DEV-04·DEV-07이 `POST /inventory/manual`과 같은 DTO·규칙을 재사용한다.
+- 롤백: 코드 되돌림. V011~V013 적용 후에는 새 migration으로 테이블·컬럼을 지운다(적용된 migration은 수정하지 않는다).
+- 결정자: 박소명(D-063 결정), Claude Code(세부 구현)
 
 ## 미결정 항목
 

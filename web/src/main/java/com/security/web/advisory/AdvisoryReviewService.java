@@ -133,7 +133,7 @@ public class AdvisoryReviewService {
 			return new ExtractResult(loadDetail(receipt), false);
 		}
 		if (!"DRAFT".equals(existing.getStatus()) || existing.getRevNo() != 1 || existing.isLinked()) {
-			// 정정판(2판 이상)은 수신 원문에서 다시 추출하지 않는다(V008). 재수신 연결 행도 다시 추출하지 않는다(D-055-6).
+			// 정정판(2판 이상)은 수신 원문에서 다시 추출하지 않는다(V008). 재수신 연결 행도 다시 추출하지 않는다(D-060-6).
 			// 연결 행을 버전 불일치(409 REVISION_CONFLICT)로 돌려보내면 "다른 사용자가 바꿨다"로 보이므로 상태 충돌로 구분한다.
 			throw reject(actor, existing.getId(), ErrorCode.STATE_CONFLICT,
 					existing.isLinked() ? "revision linked" : "revision not draft: " + existing.getStatus());

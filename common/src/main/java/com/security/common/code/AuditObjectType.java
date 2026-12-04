@@ -38,5 +38,11 @@ public enum AuditObjectType {
 	AFFECTED_PRODUCT,
 	PRODUCT_REQUEST,
 	IMPORT_MAPPING,
+	// sub01 회사·팀·시스템(DEV-03-01), 설치 제품(asset_software), 공통코드(DEV-03-03). 자산은 ASSET을 쓴다
+	COMPANY,
+	TEAM,
+	SYSTEM,
+	ASSET_SOFTWARE,
+	COMMON_CODE,
 	API;
 }

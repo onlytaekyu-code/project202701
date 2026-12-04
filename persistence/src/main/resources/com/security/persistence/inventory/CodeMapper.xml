@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  공통코드 product_category(V006·V013), asset_type(V012), code_history(V013).
+  묶음(group)은 서비스가 CodeGroup enum 이름(PRODUCT_CATEGORY, ASSET_TYPE)으로만 넘긴다. 테이블은 choose로 고른 고정 SQL이며
+  값은 모두 #{...} 바인딩한다(CLAUDE.md §8.1).
+  사용 건수: 제품 분류는 표준 제품·제품 등록 요청 제안·설치 제품, 자산 유형은 자산.
+-->
+<mapper namespace="com.security.persistence.inventory.CodeMapper">
+
+	<sql id="codeTable">
+		<choose>
+			<when test="group == 'ASSET_TYPE'">app.asset_type</when>
+			<otherwise>app.product_category</otherwise>
+		</choose>
+	</sql>
+
+	<sql id="usage">
+		<choose>
+			<when test="group == 'ASSET_TYPE'">
+				(SELECT count(*) FROM app.asset x WHERE x.asset_type = k.code)
+			</when>
+			<otherwise>
+				((SELECT count(*) FROM app.product_master x WHERE x.category_code = k.code)
+				 + (SELECT count(*) FROM app.product_request x WHERE x.category_code = k.code)
+				 + (SELECT count(*) FROM app.asset_software x WHERE x.category_code = k.code))
+			</otherwise>
+		</choose>
+	</sql>
+
+	<select id="selectCodes" resultType="com.security.persistence.inventory.InventoryRows$CodeRow" flushCache="true" useCache="false">
+		SELECT k.code, k.label, k.active, k.sort_order, k.reserved, k.row_version, k.updated_at,
+		       u.login_id AS updated_by_login, <include refid="usage"/> AS usage_count
+		FROM <include refid="codeTable"/> k
+		LEFT JOIN app.users u ON u.id = k.updated_by
+		ORDER BY k.sort_order, k.code
+	</select>
+
+	<select id="selectCodeForUpdate" resultType="com.security.persistence.inventory.InventoryRows$CodeRow" flushCache="true" useCache="false">
+		SELECT k.code, k.label, k.active, k.sort_order, k.reserved, k.row_version
+		FROM <include refid="codeTable"/> k
+		WHERE k.code = #{code}
+		FOR UPDATE
+	</select>
+
+	<select id="countUsage" resultType="long" flushCache="true" useCache="false">
+		SELECT <include refid="usage"/>
+		FROM <include refid="codeTable"/> k
+		WHERE k.code = #{code}
+	</select>
+
+	<insert id="insertCode">
+		INSERT INTO <include refid="codeTable"/> (code, label, sort_order, updated_by)
+		VALUES (#{code}, #{label}, #{sortOrder}, #{actorId})
+	</insert>
+
+	<update id="updateCode">
+		UPDATE <include refid="codeTable"/>
+		SET label = #{label}, sort_order = #{sortOrder}, row_version = row_version + 1, updated_at = now(),
+		    updated_by = #{actorId}
+		WHERE code = #{code} AND row_version = #{expectedRowVersion}
+	</update>
+
+	<update id="updateCodeStatus">
+		UPDATE <include refid="codeTable"/>
+		SET active = #{active}, row_version = row_version + 1, updated_at = now(), updated_by = #{actorId}
+		WHERE code = #{code} AND row_version = #{expectedRowVersion} AND active &lt;&gt; #{active}
+	</update>
+
+	<insert id="insertHistory">
+		INSERT INTO app.code_history (code_group, code, change_type, before_value, after_value, changed_by)
+		VALUES (#{group}, #{code}, #{changeType}, #{beforeValue,jdbcType=OTHER}, #{afterValue}, #{actorId})
+	</insert>
+
+	<select id="selectHistory" resultType="com.security.persistence.inventory.InventoryRows$HistoryRow" flushCache="true" useCache="false">
+		SELECT h.id, h.change_type, h.before_value::text AS before_value, h.after_value::text AS after_value,
+		       u.login_id AS changed_by_login, h.changed_at
+		FROM app.code_history h
+		JOIN app.users u ON u.id = h.changed_by
+		WHERE h.code_group = #{group} AND h.code = #{code}
+		ORDER BY h.changed_at DESC, h.id DESC
+		LIMIT #{limit}
+	</select>
+
+</mapper>

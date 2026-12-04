@@ -149,7 +149,7 @@ public class AdvisoryDraftApiController {
 		return draftService.unlink(id, body.toCommand(), ActorContext.from(request));
 	}
 
-	/** 표준 제품 등록 요청: 원문 이름(별칭·편집본 연결 기준)과 등록할 표준 제품 정보(D-057). */
+	/** 표준 제품 등록 요청: 원문 이름(별칭·편집본 연결 기준)과 등록할 표준 제품 정보(D-062). */
 	public record ProductRequestBody(@Size(max = 300) String vendorRaw, @Size(max = 300) String productRaw,
 			@Size(max = 300) String vendorName, @Size(max = 300) String productName,
 			@Size(max = 40) String categoryCode, @Size(max = 40) String versionScheme,

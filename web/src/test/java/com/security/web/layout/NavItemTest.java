@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
 
 import com.security.common.code.RoleCode;
 
-/** 관리 > 요청 목록 메뉴(D-056): 관리자에게만 보이고 관리 묶음의 첫 항목이다. */
+/** 관리 > 요청 목록 메뉴(D-061)와 대상 메뉴(D-063). */
 class NavItemTest {
 
 	@Test
@@ -31,6 +31,22 @@ class NavItemTest {
 				.filter(item -> "관리".equals(item.group()))
 				.toList();
 		assertThat(adminGroup).containsExactly(NavItem.REQUESTS, NavItem.VULN_SETTINGS, NavItem.SETTINGS);
+	}
+
+	@Test
+	void targetMenusAreShownToViewersAndAuditors() {
+		List<NavItem> targetGroup = List.of(NavItem.values()).stream()
+				.filter(NavItem::shown)
+				.filter(item -> "대상".equals(item.group()))
+				.toList();
+		assertThat(targetGroup).containsExactly(NavItem.SYSTEMS, NavItem.INVENTORY);
+		assertThat(NavItem.SYSTEMS.path()).isEqualTo("/vuln/systems");
+		assertThat(NavItem.INVENTORY.path()).isEqualTo("/vuln/inventory");
+		for (NavItem item : targetGroup) {
+			assertThat(item.available()).isTrue();
+			assertThat(item.visibleTo(Set.of(RoleCode.VIEWER))).isTrue();
+			assertThat(item.visibleTo(Set.of(RoleCode.AUDITOR))).isTrue();
+		}
 	}
 
 }

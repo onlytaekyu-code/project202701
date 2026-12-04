@@ -74,6 +74,16 @@ public final class ProductRules {
 		return errors;
 	}
 
+	/** CPE 2.3 형식인지(설치 제품 입력도 같은 규칙, D-063). null은 false. */
+	public static boolean validCpe(String value) {
+		return value != null && value.length() <= MAX_IDENTIFIER && CPE.matcher(value).matches();
+	}
+
+	/** PURL 형식인지. null은 false. */
+	public static boolean validPurl(String value) {
+		return value != null && value.length() <= MAX_IDENTIFIER && PURL.matcher(value).matches();
+	}
+
 	/** 제안 값이 하나도 없는지(V010 전 요청). */
 	public static boolean isEmpty(ProductInput input) {
 		return input == null || (input.vendorName() == null && input.productName() == null && input.categoryCode() == null

@@ -53,24 +53,52 @@ PostgreSQL 13 이상에서 동작한다(D-054). 특정 상위 버전에만 있�
 - 런타임 계정은 `app` 스키마에 객체를 만들 수 없다(`CREATE` 권한 없음).
 - 수집기 계정은 만들지 않는다. sub01의 오프라인 수집기는 DB에 접속하지 않고 JSON 파일을 만들며, 업로드는 웹이 받는다.
 
-## 3. 환경변수
+## 3. 접속 설정 (D-055)
 
-접속 정보와 비밀번호는 Git에 커밋하지 않는다. 기본값이 없으므로 환경변수가 없으면 기동에 실패한다.
+접속 정보와 비밀번호는 Git에 커밋하지 않는다. 저장소 안 `src/main/resources/application.properties`에는 기본값이 없으므로, 아래 둘 중 어느 것도 없으면 기동에 실패한다.
+
+| 순서 | 방식 | 쓰는 곳 |
+|---|---|---|
+| 1 | 실행 모듈 폴더의 `config/application.properties` (Git 제외) | 개발 PC (기본) |
+| 2 | 환경변수 `MIGRATION_DB_*`, `WEB_DB_*` | 서버·운영, 파일을 두지 않은 PC |
+
+### 3.1 개발 PC: config/application.properties
+
+Spring Boot는 실행 디렉터리의 `config/application.properties`를 자동으로 읽고, 이 값이 jar 안 설정보다 앞선다. 모듈마다 파일을 하나씩 둔다.
+
+`db-migration/config/application.properties`
+
+```properties
+spring.datasource.url=jdbc:postgresql://localhost:<포트>/project202701
+spring.datasource.username=p27_migration
+spring.datasource.password=<p27_migration 비밀번호>
+```
+
+`web/config/application.properties`
+
+```properties
+spring.datasource.url=jdbc:postgresql://localhost:<포트>/project202701
+spring.datasource.username=p27_web
+spring.datasource.password=<p27_web 비밀번호>
+```
+
+- 두 폴더는 `.gitignore`(`/web/config/`, `/db-migration/config/`)에 등록되어 있다. 저장 후 `git status`에 나타나지 않는지 확인한다.
+- **실행 디렉터리가 모듈 폴더여야 읽힌다.** Eclipse Run Configuration은 기본 작업 디렉터리가 모듈 폴더(`${workspace_loc:project202701-web}` 등)라 그대로 된다. Arguments 탭 Working directory를 바꾸지 않는다. `java -jar`는 모듈 폴더로 이동해 실행한다(5·7절).
+- 웹 계정 파일에 `p27_migration`을 넣지 않는다(계정 분리, D-008).
+- 개발 PC 전용이다. 파일을 메일·메신저·공유 폴더로 주고받지 않는다.
+- 파일이 있을 때 일시적으로 다른 값을 쓰려면 환경변수 `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`로 덮는다(`WEB_DB_*`는 파일보다 뒤라 무시된다).
+
+### 3.2 서버·운영: 환경변수
 
 | 실행 단위 | URL | 사용자 | 비밀번호 |
 |---|---|---|---|
 | db-migration | `MIGRATION_DB_URL` | `MIGRATION_DB_USERNAME` | `MIGRATION_DB_PASSWORD` |
 | web | `WEB_DB_URL` | `WEB_DB_USERNAME` | `WEB_DB_PASSWORD` |
 
-URL은 `jdbc:postgresql://localhost:<포트>/project202701`이다(1.1절).
+URL은 `jdbc:postgresql://localhost:<포트>/project202701`이다(1.1절). 서버에는 `config/application.properties`를 두지 않는다.
 
-| 용도 | 환경변수 | 값 |
-|---|---|---|
-| db-dev MCP (스키마 읽기, D-051·D-053) | `P27_DB_DEV_URL` | `postgresql://p27_web:<비밀번호>@localhost:<포트>/project202701` |
-
-- 매번 입력하지 않으려면 사용자 환경변수로 등록한다. 예: `[Environment]::SetEnvironmentVariable('WEB_DB_URL','jdbc:postgresql://localhost:<포트>/project202701','User')`. 비밀번호 변수도 사용자 범위에만 두고 시스템 범위·스크립트·Run Configuration 공유 파일에 넣지 않는다.
-- db-dev에는 `p27_web`만 쓴다. `p27_migration`(DDL 권한)이나 `postgres`를 넣지 않는다.
-- 환경변수를 바꾼 뒤에는 Claude Code·Eclipse·PowerShell 창을 다시 시작해야 반영된다.
+- 환경변수는 사용자 범위로 등록한다. 시스템 범위·스크립트·Run Configuration 공유 파일에 넣지 않는다.
+- 환경변수를 바꾼 뒤에는 Eclipse·PowerShell 창을 다시 시작해야 반영된다.
 
 ## 4. 초기 구성 절차 (개발자 수행, 1회)
 
@@ -125,21 +153,24 @@ WHERE s.setdatabase = (SELECT oid FROM pg_database WHERE datname = 'project20270
 
 ## 5. migration 실행 (db-migration)
 
+`db-migration/config/application.properties`(3.1절)를 둔 뒤 모듈 폴더에서 실행한다.
+
 ```powershell
-$env:MIGRATION_DB_URL = 'jdbc:postgresql://localhost:<포트>/project202701'
-$env:MIGRATION_DB_USERNAME = 'p27_migration'
-$env:MIGRATION_DB_PASSWORD = Read-Host 'p27_migration 비밀번호'
-java -jar db-migration\target\project202701-db-migration-0.0.1-SNAPSHOT.jar
+cd <저장소 루트>\db-migration
+java -jar target\project202701-db-migration-0.0.1-SNAPSHOT.jar
 ```
 
-- `Read-Host`로 입력하면 비밀번호가 PowerShell 명령 이력에 남지 않는다. `$env:` 변수는 해당 PowerShell 창에서만 유효하다.
-- 기대 결과: `V001`(공통 테이블), `V002`(웹 권한), `V003`(업로드 기록, DEV-01-01), `V004`(매핑·수신 행, DEV-01-02), `V005`(추출 후보, DEV-01), `V006`~`V010`(표준 제품·편집·승인·정정·양식 이름·등록 요청 정보, DEV-02)이 순서대로 적용되고 정상 종료. 다시 실행하면 추가 적용 없이 정상 종료.
+- Eclipse: Run Configurations > `MigrationApplication`를 그대로 실행한다(작업 디렉터리 기본값 = 모듈 폴더).
+- 파일 대신 환경변수(3.2절)로 실행할 때는 같은 창에서 `$env:MIGRATION_DB_URL`, `$env:MIGRATION_DB_USERNAME`, `$env:MIGRATION_DB_PASSWORD = Read-Host 'p27_migration 비밀번호'`를 먼저 지정한다(`Read-Host`는 명령 이력에 남지 않는다).
+- 기대 결과: `V001`(공통 테이블), `V002`(웹 권한), `V003`(업로드 기록, DEV-01-01), `V004`(매핑·수신 행, DEV-01-02), `V005`(공지·추출 후보, DEV-02-01)가 순서대로 적용되고 정상 종료. 다시 실행하면 추가 적용 없이 정상 종료.
+- 실행 전 빌드 출력 확인: `db-migration/target/classes/db/migration`의 파일이 원본(V001~V005)과 같아야 한다. 2026-12-03 이전 빌드 출력에는 `uuidv7()`을 쓰는 V001~V004만 있어 PostgreSQL 13에서 `function uuidv7() does not exist`로 실패한다. 다시 빌드(Eclipse Project > Clean 또는 개발자 Maven 빌드) 후 실행한다.
 - 확인: `SELECT installed_rank, version, description, success FROM app.flyway_schema_history ORDER BY installed_rank;`
 - 이전 계획 migration(`db/migration-legacy`, V001~V011)은 Flyway 위치에 없어 적용되지 않는다.
-- Eclipse에서 실행할 때는 Project > Clean 후 `db-migration/target/classes/db/migration`에 현행 파일(V001~V010)만 있는지 확인한다. 이전 빌드 출력이 남아 있으면 이전 계획 파일이 함께 적용된다.
+- Eclipse에서 실행할 때는 Project > Clean 후 `db-migration/target/classes/db/migration`에 V001~V005만 있는지 확인한다. 이전 빌드 출력이 남아 있으면 이전 계획 파일이 함께 적용된다.
 - 이전 계획 DB가 정리되지 않은 채 실행하면 Flyway 검증(`validate-on-migrate`)이 V001 checksum 불일치로 중단한다. 이 경우 4.1-3을 먼저 수행한다.
+- 현행 migration은 V001~V013이다. 위 V005까지 적용된 뒤 `V006`~`V010`(표준 제품·편집·승인·정정·양식 이름·등록 요청 정보, DEV-02), `V011`~`V013`(조직·시스템, 자산·설치 제품, 공통코드 관리, DEV-03)이 이어서 적용된다. 빌드 출력 확인도 V001~V013 기준으로 한다.
 - `app` 스키마가 없으면 실패한다(`spring.flyway.create-schemas=false`). 4절을 먼저 수행한다.
-- Eclipse: Run Configurations > `MigrationApplication` > Environment 탭에 3절 환경변수. "Shared file"로 저장하지 않는다(비밀번호가 저장소에 들어감).
+- Eclipse Run Configuration을 "Shared file"로 저장하지 않는다(환경변수를 넣었으면 비밀번호가 저장소에 들어감).
 
 ## 6. 기본 관리자 계정 (migration 적용 후 1회, D-021)
 
@@ -148,7 +179,7 @@ java -jar db-migration\target\project202701-db-migration-0.0.1-SNAPSHOT.jar
 | `system` | system | ADMIN |
 | `admin` | admin | ADMIN |
 
-1. 5절 migration이 끝난 뒤(현행 V001~V010 모두 적용. 스크립트는 V001의 테이블만 쓰므로 V003 이후 migration과 순서 관계 없음), pgAdmin 등에서 `project202701` DB에 관리자 계정 또는 `p27_migration`으로 접속한다.
+1. 5절 migration이 끝난 뒤(현행 V001~V013 모두 적용. 스크립트는 V001의 테이블만 쓰므로 V003 이후 migration과 순서 관계 없음), pgAdmin 등에서 `project202701` DB에 관리자 계정 또는 `p27_migration`으로 접속한다.
 2. `Doc/DB/sql/01_admin_user.sql`의 비밀번호 자리에 각 계정의 비밀번호를 적고 실행한다(각 72바이트 이하).
 3. 파일 끝 확인 조회에서 2건, `enabled = true`, `role_code = ADMIN`, `hash_prefix = $2a$12$`인지 확인한다.
 
@@ -159,15 +190,16 @@ java -jar db-migration\target\project202701-db-migration-0.0.1-SNAPSHOT.jar
 
 ## 7. 웹 실행
 
+`web/config/application.properties`(3.1절)를 둔 뒤 모듈 폴더에서 실행한다.
+
 ```powershell
-$env:WEB_DB_URL = 'jdbc:postgresql://localhost:<포트>/project202701'
-$env:WEB_DB_USERNAME = 'p27_web'
-$env:WEB_DB_PASSWORD = Read-Host 'p27_web 비밀번호'
-java -jar web\target\project202701-web-0.0.1-SNAPSHOT.war
+cd <저장소 루트>\web
+java -jar target\project202701-web-0.0.1-SNAPSHOT.war
 ```
 
 - 브라우저에서 `http://localhost:8808/`을 연다.
-- Eclipse: Run Configurations > `WebApplication` > Environment 탭에 위 환경변수를 넣는다.
+- Eclipse: Run Configurations > `WebApplication`를 그대로 실행한다(작업 디렉터리 기본값 = 모듈 폴더).
+- 파일 대신 환경변수(3.2절)로 실행할 때는 `$env:WEB_DB_URL`, `$env:WEB_DB_USERNAME`, `$env:WEB_DB_PASSWORD = Read-Host 'p27_web 비밀번호'`를 먼저 지정한다.
 - 이전 계획의 자산 화면(`legacy-assets` 프로필)은 이 DB에 해당 테이블이 없어 쓸 수 없다(D-038).
 
 ## 8. 정리 절차 (개발자 수행, 승인 후)
@@ -195,6 +227,8 @@ DROP ROLE IF EXISTS p27_collector;
 | `schema "app" does not exist` (db-migration) | 4절 초기 구성 수행 여부(Flyway는 스키마를 만들지 않음) |
 | `permission denied for database project202701` | 접속 계정이 `p27_web`/`p27_migration`인지 |
 | `permission denied for table ...` / `... for column ...` (web) | V002 적용 여부(`flyway_schema_history`에 2). 적용 후라면 허용되지 않은 작업이다(데이터 사전 4절). 직접 GRANT하지 말고 새 migration으로 바꾼다 |
+| `Could not resolve placeholder 'WEB_DB_URL'`(또는 `MIGRATION_DB_URL`) | `config/application.properties`를 못 읽었다. 파일이 실행 모듈 폴더의 `config/` 아래에 있는지, 실행 디렉터리(Eclipse Working directory, `java -jar` 위치)가 모듈 폴더인지, 키가 `spring.datasource.url`인지(3.1절) |
+| 파일을 고쳤는데 예전 값으로 접속 | 환경변수 `SPRING_DATASOURCE_*`가 남아 있으면 파일보다 앞선다(3.1절) |
 | `Connection refused`, 시간 초과 | 로컬 PostgreSQL 서비스 실행 여부(`Get-Service postgresql*`), URL의 포트가 그 서버 포트인지(1.1절) |
 | `function uuidv7() does not exist` (db-migration) | 2026-12-03 이전 migration 파일로 실행했다. 최신 소스로 다시 빌드한다(D-054) |
 | `no pg_hba.conf entry for host ...` | 서버 `pg_hba.conf`에 접속 PC 주소 대역과 `scram-sha-256` 항목. 수정 후 설정 재적재 |
@@ -203,7 +237,7 @@ DROP ROLE IF EXISTS p27_collector;
 
 ## 10. 보안 주의
 
-- 비밀번호와 접속 정보를 `application.properties`, 스크립트, 문서, Git, 로그에 넣지 않는다.
+- 비밀번호와 접속 정보를 저장소 안 `application.properties`(`src/main/resources`), 스크립트, 문서, Git, 로그에 넣지 않는다. 개발 PC의 `config/application.properties`(Git 제외)만 예외다(D-055).
 - 공지 원본·운영 정보는 DB와 업로드 저장소에만 두고 Git·외부 AI 도구로 보내지 않는다(D-035-1, CLAUDE.md §4-7).
 - 런타임 계정에 DDL 권한, `SUPERUSER`, `BYPASSRLS`를 주지 않는다.
 
@@ -215,9 +249,10 @@ DROP ROLE IF EXISTS p27_collector;
 | `Doc/DB/Project202701_sub01_DB_데이터사전.md` | 테이블·컬럼·권한 |
 | `Doc/DB/sql/00_bootstrap.sql` | 계정(`p27_migration`, `p27_web`)·DB·스키마 초기 구성 (psql 전용) |
 | `Doc/DB/sql/01_admin_user.sql` | 기본 관리자 계정 2개 생성, migration 적용 후 1회. 비밀번호는 실행 전에 직접 기입 |
-| `Doc/DB/sql/V001__*.sql` ~ `V010__*.sql` | migration 문서용 사본(원본 + 머리말 4줄). **직접 실행 금지** |
-| `db-migration/src/main/resources/db/migration/` | Flyway migration. 현재 V001~V010 (V006~V010은 DEV-02, D-055·D-057) |
+| `Doc/DB/sql/V001__*.sql` ~ `V005__*.sql` | migration 문서용 사본(원본 + 머리말 4줄). **직접 실행 금지** |
+| `db-migration/src/main/resources/db/migration/` | Flyway migration. 현재 V001~V005 |
 | `db-migration/src/main/resources/db/migration-legacy/` | 이전 계획 migration V001~V011 보관(적용하지 않음) |
+| `Doc/DB/sql/V006__*.sql` ~ `V013__*.sql`, `db/migration`의 V006~V013 | V006~V010은 DEV-02(D-060·D-062), V011~V013은 DEV-03(D-063·D-064). 사본은 원본과 같다. **직접 실행 금지** |
 | `Doc/CheckList/Project202701_sub01_DEV-00_개발자검증목록.md` | DEV-00 개발자 검증 목록 |
 
 ## 12. 변경 이력
@@ -228,11 +263,15 @@ DROP ROLE IF EXISTS p27_collector;
 | 2026-12-02 | 계정을 새로 만드는 방식으로 변경(D-037) |
 | 2026-12-03 | 공용 개발 DB 대신 개발자별 로컬 PostgreSQL 18 사용(D-053). 1.1절 추가, 접속 주소를 `localhost:<포트>`로 변경, db-dev용 `P27_DB_DEV_URL` 추가 |
 | 2026-12-03 | PostgreSQL 13 이상 호환으로 변경(D-054): 기본 키 함수 `gen_uuid_v7()`, 1.1절 PG 18 설치 안내 삭제, 1.2절 재구성 절차 추가 |
+| 2026-12-03 | 11절 파일 목록을 V001~V009로 갱신(DEV-02 migration V006~V009 추가, D-060) |
+| 2026-12-03 | 5절 기대 결과·Eclipse 확인 파일을 V001~V009로 갱신 |
+| 2026-12-03 | 6절·`01_admin_user.sql` 실행 시점 문구를 "migration 적용 후(최신까지)"로 명확히 함 |
+| 2026-12-03 | V010(등록 요청 표준 제품 정보, D-062) 추가에 맞춰 5절 기대 결과·Eclipse 확인 파일, 6절 실행 시점, 11절 파일 목록을 V001~V010으로 갱신 |
+| 2026-12-04 | V011~V013(DEV-03 조직·시스템, 자산·설치 제품, 공통코드 관리, D-063·D-064) 추가에 맞춰 5절 기대 결과·Eclipse 확인 파일, 6절 실행 시점, 11절 파일 목록을 V001~V013으로 갱신 |
 | 2026-12-02 | 사용자 지시로 이전 계획 DB 없이 새로 구성하는 기준으로 변경(D-038): DB `project202701`, 계정 `p27_migration`·`p27_web`, migration은 기본 위치 `db/migration`. 프로필 `vuln`과 대상 DB 확인 장치 제거 |
 | 2026-12-02 | 개발자 검증 통과(VERIFIED) |
 | 2026-12-02 | V003 업로드 기록(`upload_batch`) 추가(sub01 DEV-01-01). 공지 업로드 전 시스템 설정에서 파일 저장 위치 지정 필요 |
 | 2026-12-02 | V004 공지 매핑·수신 행(`import_mapping`, `advisory_receipt`, `upload_batch` 매핑 컬럼) 추가(sub01 DEV-01-02) |
-| 2026-12-03 | 11절 파일 목록을 V001~V009로 갱신(DEV-02 migration V006~V009 추가, D-055) |
-| 2026-12-03 | 5절 기대 결과·Eclipse 확인 파일을 V001~V009로 갱신 |
-| 2026-12-03 | 6절·`01_admin_user.sql` 실행 시점 문구를 "migration 적용 후(최신까지)"로 명확히 함 |
-| 2026-12-03 | V010(등록 요청 표준 제품 정보, D-057) 추가에 맞춰 5절 기대 결과·Eclipse 확인 파일, 6절 실행 시점, 11절 파일 목록을 V001~V010으로 갱신 |
+| 2026-12-03 | db-dev MCP 삭제(D-056): 3.3절과 `P27_DB_DEV_URL` 안내 삭제 |
+| 2026-12-03 | 접속 설정을 개발 PC는 모듈별 `config/application.properties`(Git 제외), 서버는 환경변수로 변경(D-055). 3·5·7·9·10절 |
+| 2026-12-03 | 5절 기대 결과·11절 파일 목록에 V005 반영, 이전 빌드 출력(`uuidv7()`) 확인 안내 추가. `sql/V005` 사본에 문서용 머리말 추가 |

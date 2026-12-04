@@ -2,6 +2,7 @@ package com.security.web.security;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.access.hierarchicalroles.RoleHierarchy;
 import org.springframework.security.access.hierarchicalroles.RoleHierarchyImpl;
 import org.springframework.security.authentication.AccountStatusUserDetailsChecker;
@@ -41,6 +42,12 @@ public class SecurityConfiguration {
 
 	/** 정적 리소스. 인증 없이 받을 수 있으며 서버 데이터가 없다. */
 	private static final String[] PUBLIC_RESOURCES = { "/css/**", "/js/**", "/images/**", "/favicon.ico" };
+
+	/** sub01 DEV-03 조회 경로(D-063-5): 조회자와 감사자. GET만 해당하며 변경 요청은 VIEWER 규칙과 서비스 메서드 보안이 막는다. */
+	static final String[] INVENTORY_READ_PATHS = { "/vuln/systems", "/vuln/inventory", "/api/v1/org/tree",
+			"/api/v1/companies/**", "/api/v1/teams/**", "/api/v1/systems", "/api/v1/systems/**",
+			"/api/v1/inventory/assets", "/api/v1/inventory/assets/**", "/api/v1/inventory/software/**",
+			"/api/v1/codes/**" };
 
 	/**
 	 * 모든 리소스를 같은 출처에서만 받는다. 인라인 스크립트·스타일과 eval을 허용하지 않으므로
@@ -106,6 +113,8 @@ public class SecurityConfiguration {
 						.requestMatchers("/admin/**").hasRole("ADMIN")
 						// 시스템 설정 API(sub01 시스템 관리, D-039-2): 관리자. 서비스 메서드 보안과 이중으로 검사한다.
 						.requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
+						// 조직·자산 조회 화면과 API: 조회자·감사자(D-063-5)
+						.requestMatchers(HttpMethod.GET, INVENTORY_READ_PATHS).hasAnyRole("VIEWER", "AUDITOR")
 						// 업무 화면과 API: 조회 이상. 변경 기능은 컨트롤러에서 OPERATOR/ADMIN을 다시 요구한다.
 						.anyRequest().hasRole("VIEWER"))
 				.formLogin(form -> form

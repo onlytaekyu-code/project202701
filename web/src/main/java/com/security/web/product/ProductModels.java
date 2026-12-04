@@ -65,7 +65,7 @@ public final class ProductModels {
 	/**
 	 * 등록 요청.
 	 *
-	 * @param proposal              등록할 표준 제품 제안 값(D-057). V010 전 요청은 null
+	 * @param proposal              등록할 표준 제품 제안 값(D-062). V010 전 요청은 null
 	 * @param proposalCategoryLabel 제안 분류 이름
 	 */
 	public record RequestView(UUID id, UUID revisionId, UUID receiptId, String reportMonth, Integer rowNumber,
@@ -76,7 +76,7 @@ public final class ProductModels {
 	}
 
 	/**
-	 * 등록 요청 처리(D-057).
+	 * 등록 요청 처리(D-062).
 	 *
 	 * @param action    CREATE(input으로 표준 제품을 새로 등록), LINK(이미 있는 표준 제품 연결), REJECT(사유 필수)
 	 * @param productId LINK일 때 연결할 사용 중 표준 제품

@@ -2,8 +2,9 @@
 <%@ taglib prefix="c" uri="jakarta.tags.core" %>
 <%--
   sub01 SCR-17 취약점 설정(일부, VulnSettingsPageController, DEV-02-04, D-052-7·8·9). 관리자만.
-  - 탭: 표준 제품 / 제품 별칭 / 헤더 매핑 / 추출 규칙 버전(읽기 전용). 공통코드는 DEV-03. 등록 요청 처리는 요청 목록(D-056).
-  - vuln-settings.js가 /api/v1/admin/products·product-aliases·import-mappings, /api/v1/admin/extraction-rules-versions를 쓴다.
+  - 탭: 표준 제품 / 제품 별칭 / 헤더 매핑 / 추출 규칙 버전(읽기 전용) / 공통코드(DEV-03-03, D-063-12). 등록 요청 처리는 요청 목록(D-061).
+  - vuln-settings.js가 /api/v1/admin/products·product-aliases·import-mappings, /api/v1/admin/extraction-rules-versions를,
+    vuln-settings-codes.js가 /api/v1/codes/{group}, /api/v1/admin/codes/{group}을 쓴다.
   - 서버 값은 스크립트가 textContent로만 넣는다.
 --%>
 <!DOCTYPE html>
@@ -22,6 +23,7 @@
 				<button type="button" class="tabs__tab" role="tab" id="stab-aliases" aria-controls="spanel-aliases" aria-selected="false" tabindex="-1">제품 별칭</button>
 				<button type="button" class="tabs__tab" role="tab" id="stab-mappings" aria-controls="spanel-mappings" aria-selected="false" tabindex="-1">헤더 매핑</button>
 				<button type="button" class="tabs__tab" role="tab" id="stab-rules" aria-controls="spanel-rules" aria-selected="false" tabindex="-1">추출 규칙 버전</button>
+				<button type="button" class="tabs__tab" role="tab" id="stab-codes" aria-controls="spanel-codes" aria-selected="false" tabindex="-1">공통코드</button>
 			</div>
 
 			<section id="spanel-products" class="tabs__panel" role="tabpanel" aria-labelledby="stab-products">
@@ -197,6 +199,42 @@
 					</table>
 				</div>
 			</section>
+			<section id="spanel-codes" class="tabs__panel" role="tabpanel" aria-labelledby="stab-codes" hidden>
+				<p class="form-hint">화면 선택 목록에 쓰는 제품 분류와 자산 유형을 관리합니다. 코드 값은 등록 후 바꿀 수 없고 라벨·순서만 고칩니다. 삭제는 없으며, 사용 중지하면 기존 데이터는 그대로 두고 새로 고르는 목록에서만 뺍니다. 업무 규칙이 쓰는 예약 코드(제품 분류 OS, 자산 유형 LOGICAL)는 사용 중지할 수 없습니다. 시스템 환경·운영 상태·중요도는 고정 값입니다.</p>
+				<div class="filter-bar">
+					<div class="form-field">
+						<label class="form-label" for="code-group">코드 그룹</label>
+						<select id="code-group" class="select">
+							<option value="product-category">제품 분류</option>
+							<option value="asset-type">자산 유형</option>
+						</select>
+					</div>
+					<div class="form-actions">
+						<button type="button" id="code-new" class="button button--secondary">새 코드</button>
+					</div>
+				</div>
+				<div class="table-wrap">
+					<table class="table" id="code-table">
+						<thead>
+							<tr>
+								<th scope="col">코드</th>
+								<th scope="col">라벨</th>
+								<th scope="col" class="num">순서</th>
+								<th scope="col">사용</th>
+								<th scope="col" class="num">사용 건수</th>
+								<th scope="col">변경</th>
+								<th scope="col"><span class="visually-hidden">작업</span></th>
+							</tr>
+						</thead>
+						<tbody></tbody>
+					</table>
+					<div id="code-state" class="state" hidden></div>
+				</div>
+				<div id="code-history-box" hidden>
+					<h3 id="code-history-title" class="section-title"></h3>
+					<div id="code-history"></div>
+				</div>
+			</section>
 		</div>
 
 		<dialog id="product-dialog" class="dialog dialog--wide" aria-labelledby="product-dialog-title">
@@ -310,6 +348,49 @@
 			<div class="dialog__footer">
 				<button type="button" class="button button--secondary" data-confirm="cancel" data-autofocus>취소</button>
 				<button type="button" class="button button--primary" data-confirm="ok">그래도 등록</button>
+			</div>
+		</dialog>
+		<dialog id="code-dialog" class="dialog" aria-labelledby="code-dialog-title">
+			<form id="code-form" novalidate>
+				<div class="dialog__header">
+					<h2 id="code-dialog-title" class="dialog__title"></h2>
+				</div>
+				<div class="dialog__body">
+					<div class="error-summary" role="alert" tabindex="-1" hidden></div>
+					<div class="form-field">
+						<label class="form-label" for="code-code">코드 <span class="required-mark" aria-hidden="true">*</span></label>
+						<input id="code-code" name="code" class="input mono" maxlength="32" autocomplete="off" aria-describedby="code-code-hint code-code-error">
+						<p id="code-code-hint" class="form-hint">영문 대문자로 시작하는 대문자·숫자·밑줄 2~32자. 등록 후 바꿀 수 없습니다.</p>
+						<p id="code-code-error" class="form-error" hidden></p>
+					</div>
+					<div class="form-field">
+						<label class="form-label" for="code-label">라벨 <span class="required-mark" aria-hidden="true">*</span></label>
+						<input id="code-label" name="label" class="input" maxlength="50" autocomplete="off" aria-describedby="code-label-error">
+						<p id="code-label-error" class="form-error" hidden></p>
+					</div>
+					<div class="form-field">
+						<label class="form-label" for="code-sortOrder">순서 <span class="required-mark" aria-hidden="true">*</span></label>
+						<input id="code-sortOrder" name="sortOrder" type="number" class="input" min="1" max="9999" step="1" aria-describedby="code-sortOrder-error">
+						<p id="code-sortOrder-error" class="form-error" hidden></p>
+					</div>
+				</div>
+				<div class="dialog__footer">
+					<button type="button" class="button button--secondary" data-close>취소</button>
+					<button type="submit" class="button button--primary">저장</button>
+				</div>
+			</form>
+		</dialog>
+
+		<dialog id="code-confirm-dialog" class="dialog" aria-labelledby="code-confirm-title">
+			<div class="dialog__header">
+				<h2 id="code-confirm-title" class="dialog__title">사용 중인 코드 사용 중지</h2>
+			</div>
+			<div class="dialog__body">
+				<p id="code-confirm-message"></p>
+			</div>
+			<div class="dialog__footer">
+				<button type="button" class="button button--secondary" data-confirm="cancel" data-autofocus>취소</button>
+				<button type="button" class="button button--danger" data-confirm="ok">사용 중지</button>
 			</div>
 		</dialog>
 <c:set var="pageScript" value="/js/pages/vuln/vuln-settings.js"/>

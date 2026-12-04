@@ -2,9 +2,10 @@
  * sub01 SCR-17 취약점 설정 일부(DEV-02-04, D-047-6·9, D-050, D-052-7·8). 관리자만.
  * - 표준 제품: GET/POST/PUT /api/v1/admin/products, 상태 POST .../{id}/status, 버전 규칙 변경 영향 GET .../{id}/impact
  * - 별칭: GET/POST /api/v1/admin/product-aliases, 상태 POST .../{id}/status. 다른 제품과 겹치면 409 CONFIRMATION_REQUIRED 후 확인해 다시 보냄
- * - 등록 요청 처리는 관리 > 요청 목록(vuln-requests.js)으로 옮겼다(D-056).
+ * - 등록 요청 처리는 관리 > 요청 목록(vuln-requests.js)으로 옮겼다(D-061).
  * - 헤더 매핑: GET /api/v1/admin/import-mappings, 버전 GET .../versions, 이름·사용·사용 중지 POST .../{id}/name|activate|deactivate
  * - 추출 규칙 버전: GET /api/v1/admin/extraction-rules-versions(읽기 전용)
+ * - 공통코드(제품 분류·자산 유형, DEV-03-03): vuln-settings-codes.js
  * - 변경은 row_version(expectedRowVersion)으로 동시 수정을 막는다(409면 다시 읽음). 서버 값은 textContent로만 넣는다.
  */
 
@@ -15,6 +16,7 @@ import { clearFieldErrors, showFieldErrors, withBusyButton } from "../../core/fo
 import { formatDateTime } from "../../core/format.js";
 import { announce, describeApiError, toast } from "../../core/notify.js";
 import { actionButton, askText, createPagedTable, createPicker as picker, setupTabs } from "./admin-common.js";
+import { createCodeTab } from "./vuln-settings-codes.js";
 
 const SCHEME_LABELS = { NUMERIC_DOTTED: "숫자 점", VENDOR_DEFINED: "제조사 고유", UNSUPPORTED: "비교 불가" };
 const OMITTED_LABELS = { ZERO_FILL: "0으로 채움", AS_WRITTEN: "쓴 그대로" };
@@ -108,9 +110,15 @@ if (page) {
 			showAlert("제품 분류를 불러오지 못했습니다. " + describeApiError(error), error.traceId);
 			categories = [];
 		}
+		// 공통코드 탭에서 분류를 바꾸면 다시 부른다(D-063-12). 선택 값은 유지한다.
 		const filterSelect = document.getElementById("product-category");
+		const keep = filterSelect.value;
+		clear(filterSelect).append(el("option", { value: "" }, "전체"));
 		for (const category of categories) {
 			filterSelect.append(el("option", { value: category.code }, category.label));
+		}
+		if (categories.some((c) => c.code === keep)) {
+			filterSelect.value = keep;
 		}
 	}
 
@@ -492,11 +500,20 @@ if (page) {
 
 	// ------------------------------------------------------------ 탭
 
+	const codes = createCodeTab({
+		onChanged: (group) => {
+			if (group === "product-category") {
+				loadCategories();
+			}
+		},
+	});
+
 	const { selectTab } = setupTabs(tabs, {
 		"stab-products": () => products.load(true),
 		"stab-aliases": () => aliases.load(true),
 		"stab-mappings": () => mappings.load(true),
 		"stab-rules": () => loadRules(),
+		"stab-codes": () => codes.load(),
 	});
 
 	loadCategories().then(() => selectTab(tabs[0]));

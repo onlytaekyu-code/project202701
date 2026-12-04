@@ -1,0 +1,269 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  company, organization_team, system_master, organization_history(V011).
+  모든 값은 #{...} 바인딩으로 전달한다(CLAUDE.md §8.1). LIKE 값은 서비스가 LikePatterns로 escape한 값이며 ESCAPE '\'를 명시한다.
+  정렬은 서비스가 허용 목록에서 고른 키를 choose로 고정 SQL에 대응시킨다(외부 입력을 SQL에 넣지 않음).
+  변경 UPDATE·DELETE는 row_version을 함께 확인한다(낙관적 잠금, 0건이면 서비스가 409).
+-->
+<mapper namespace="com.security.persistence.inventory.OrganizationMapper">
+
+	<!-- ============================================================ 회사 -->
+
+	<sql id="companyColumns">
+		c.id, c.name, c.name_norm, c.status, c.note, c.row_version, c.updated_at, u.login_id AS updated_by_login,
+		(SELECT count(*) FROM app.organization_team t WHERE t.company_id = c.id) AS team_count
+	</sql>
+
+	<select id="selectCompanies" resultType="com.security.persistence.inventory.InventoryRows$CompanyRow" flushCache="true" useCache="false">
+		SELECT <include refid="companyColumns"/>
+		FROM app.company c
+		JOIN app.users u ON u.id = c.updated_by
+		ORDER BY c.name_norm, c.id
+	</select>
+
+	<select id="selectCompany" resultType="com.security.persistence.inventory.InventoryRows$CompanyRow" flushCache="true" useCache="false">
+		SELECT <include refid="companyColumns"/>
+		FROM app.company c
+		JOIN app.users u ON u.id = c.updated_by
+		WHERE c.id = #{id}
+	</select>
+
+	<select id="selectCompanyForUpdate" resultType="com.security.persistence.inventory.InventoryRows$CompanyRow" flushCache="true" useCache="false">
+		SELECT c.id, c.name, c.name_norm, c.status, c.note, c.row_version
+		FROM app.company c
+		WHERE c.id = #{id}
+		FOR UPDATE
+	</select>
+
+	<select id="selectCompanyNames" resultType="com.security.persistence.inventory.InventoryRows$NameRow" flushCache="true" useCache="false">
+		SELECT id, name, name_norm FROM app.company
+	</select>
+
+	<select id="insertCompany" resultType="java.util.UUID" flushCache="true" useCache="false">
+		INSERT INTO app.company (name, name_norm, note, created_by, updated_by)
+		VALUES (#{name}, #{nameNorm}, #{note,jdbcType=VARCHAR}, #{actorId}, #{actorId})
+		RETURNING id
+	</select>
+
+	<update id="updateCompany">
+		UPDATE app.company
+		SET name = #{name}, name_norm = #{nameNorm}, note = #{note,jdbcType=VARCHAR},
+		    row_version = row_version + 1, updated_at = now(), updated_by = #{actorId}
+		WHERE id = #{id} AND row_version = #{expectedRowVersion}
+	</update>
+
+	<update id="updateCompanyStatus">
+		UPDATE app.company
+		SET status = #{status}, row_version = row_version + 1, updated_at = now(), updated_by = #{actorId}
+		WHERE id = #{id} AND row_version = #{expectedRowVersion} AND status &lt;&gt; #{status}
+	</update>
+
+	<delete id="deleteCompany">
+		DELETE FROM app.company WHERE id = #{id} AND row_version = #{expectedRowVersion}
+	</delete>
+
+	<select id="countTeamsOfCompany" resultType="long" flushCache="true" useCache="false">
+		SELECT count(*) FROM app.organization_team WHERE company_id = #{companyId}
+	</select>
+
+	<!-- ============================================================ 팀 -->
+
+	<sql id="teamColumns">
+		t.id, t.company_id, c.name AS company_name, c.status AS company_status, t.name, t.name_norm, t.status, t.note,
+		t.row_version, t.updated_at, u.login_id AS updated_by_login,
+		(SELECT count(*) FROM app.system_master s WHERE s.team_id = t.id) AS system_count
+	</sql>
+
+	<select id="selectTeams" resultType="com.security.persistence.inventory.InventoryRows$TeamRow" flushCache="true" useCache="false">
+		SELECT <include refid="teamColumns"/>
+		FROM app.organization_team t
+		JOIN app.company c ON c.id = t.company_id
+		JOIN app.users u ON u.id = t.updated_by
+		ORDER BY c.name_norm, t.name_norm, t.id
+	</select>
+
+	<select id="selectTeam" resultType="com.security.persistence.inventory.InventoryRows$TeamRow" flushCache="true" useCache="false">
+		SELECT <include refid="teamColumns"/>
+		FROM app.organization_team t
+		JOIN app.company c ON c.id = t.company_id
+		JOIN app.users u ON u.id = t.updated_by
+		WHERE t.id = #{id}
+	</select>
+
+	<select id="selectTeamForUpdate" resultType="com.security.persistence.inventory.InventoryRows$TeamRow" flushCache="true" useCache="false">
+		SELECT t.id, t.company_id, t.name, t.name_norm, t.status, t.note, t.row_version
+		FROM app.organization_team t
+		WHERE t.id = #{id}
+		FOR UPDATE
+	</select>
+
+	<select id="selectTeamNames" resultType="com.security.persistence.inventory.InventoryRows$NameRow" flushCache="true" useCache="false">
+		SELECT id, name, name_norm FROM app.organization_team WHERE company_id = #{companyId}
+	</select>
+
+	<select id="insertTeam" resultType="java.util.UUID" flushCache="true" useCache="false">
+		INSERT INTO app.organization_team (company_id, name, name_norm, note, created_by, updated_by)
+		VALUES (#{companyId}, #{name}, #{nameNorm}, #{note,jdbcType=VARCHAR}, #{actorId}, #{actorId})
+		RETURNING id
+	</select>
+
+	<update id="updateTeam">
+		UPDATE app.organization_team
+		SET name = #{name}, name_norm = #{nameNorm}, note = #{note,jdbcType=VARCHAR},
+		    row_version = row_version + 1, updated_at = now(), updated_by = #{actorId}
+		WHERE id = #{id} AND row_version = #{expectedRowVersion}
+	</update>
+
+	<update id="updateTeamStatus">
+		UPDATE app.organization_team
+		SET status = #{status}, row_version = row_version + 1, updated_at = now(), updated_by = #{actorId}
+		WHERE id = #{id} AND row_version = #{expectedRowVersion} AND status &lt;&gt; #{status}
+	</update>
+
+	<delete id="deleteTeam">
+		DELETE FROM app.organization_team WHERE id = #{id} AND row_version = #{expectedRowVersion}
+	</delete>
+
+	<select id="countSystemsOfTeam" resultType="long" flushCache="true" useCache="false">
+		SELECT count(*) FROM app.system_master WHERE team_id = #{teamId}
+	</select>
+
+	<!-- ============================================================ 시스템 -->
+
+	<sql id="systemColumns">
+		s.id, s.team_id, t.name AS team_name, t.status AS team_status, t.company_id, c.name AS company_name,
+		s.system_code, s.name, s.name_norm, s.environment, s.status, s.criticality, s.manager, s.note, s.status_reason,
+		s.row_version, s.created_at, s.updated_at, u.login_id AS updated_by_login,
+		(SELECT count(*) FROM app.asset a WHERE a.system_id = s.id) AS asset_count,
+		(SELECT count(*) FROM app.asset_software w JOIN app.asset a ON a.id = w.asset_id WHERE a.system_id = s.id) AS software_count
+	</sql>
+
+	<sql id="systemFrom">
+		FROM app.system_master s
+		JOIN app.organization_team t ON t.id = s.team_id
+		JOIN app.company c ON c.id = t.company_id
+		JOIN app.users u ON u.id = s.updated_by
+	</sql>
+
+	<sql id="systemWhere">
+		<where>
+			<if test="companyId != null">
+				t.company_id = #{companyId}
+			</if>
+			<if test="teamId != null">
+				AND s.team_id = #{teamId}
+			</if>
+			<if test="namePattern != null">
+				AND (s.name ILIKE #{namePattern} ESCAPE '\' OR s.system_code ILIKE #{namePattern} ESCAPE '\'
+				     OR s.manager ILIKE #{namePattern} ESCAPE '\')
+			</if>
+			<if test="environment != null">
+				AND s.environment = #{environment}
+			</if>
+			<if test="status != null">
+				AND s.status = #{status}
+			</if>
+		</where>
+	</sql>
+
+	<select id="countSystems" resultType="long" flushCache="true" useCache="false">
+		SELECT count(*)
+		FROM app.system_master s
+		JOIN app.organization_team t ON t.id = s.team_id
+		<include refid="systemWhere"/>
+	</select>
+
+	<select id="selectSystems" resultType="com.security.persistence.inventory.InventoryRows$SystemRow" flushCache="true" useCache="false">
+		SELECT <include refid="systemColumns"/>
+		<include refid="systemFrom"/>
+		<include refid="systemWhere"/>
+		ORDER BY
+		<choose>
+			<when test="sortKey == 'systemCode'">s.system_code <if test="desc">DESC</if>,</when>
+			<when test="sortKey == 'name'">s.name_norm <if test="desc">DESC</if>,</when>
+			<when test="sortKey == 'environment'">s.environment <if test="desc">DESC</if>,</when>
+			<when test="sortKey == 'status'">s.status <if test="desc">DESC</if>,</when>
+			<otherwise>s.updated_at <if test="desc">DESC</if>,</otherwise>
+		</choose>
+		s.id <if test="desc">DESC</if>
+		LIMIT #{limit} OFFSET #{offset}
+	</select>
+
+	<select id="selectSystemTree" resultType="com.security.persistence.inventory.InventoryRows$SystemRow" flushCache="true" useCache="false">
+		SELECT s.id, s.team_id, s.system_code, s.name, s.name_norm, s.environment, s.status
+		FROM app.system_master s
+		ORDER BY s.name_norm, s.id
+	</select>
+
+	<select id="selectSystem" resultType="com.security.persistence.inventory.InventoryRows$SystemRow" flushCache="true" useCache="false">
+		SELECT <include refid="systemColumns"/>
+		<include refid="systemFrom"/>
+		WHERE s.id = #{id}
+	</select>
+
+	<select id="selectSystemForUpdate" resultType="com.security.persistence.inventory.InventoryRows$SystemRow" flushCache="true" useCache="false">
+		SELECT s.id, s.team_id, s.system_code, s.name, s.name_norm, s.environment, s.status, s.criticality, s.manager,
+		       s.note, s.status_reason, s.row_version
+		FROM app.system_master s
+		WHERE s.id = #{id}
+		FOR UPDATE
+	</select>
+
+	<select id="selectSystemNames" resultType="com.security.persistence.inventory.InventoryRows$NameRow" flushCache="true" useCache="false">
+		SELECT id, name, name_norm FROM app.system_master WHERE team_id = #{teamId}
+	</select>
+
+	<select id="insertSystem" resultType="java.util.UUID" flushCache="true" useCache="false">
+		INSERT INTO app.system_master (team_id, name, name_norm, environment, criticality, manager, note, created_by, updated_by)
+		VALUES (#{w.teamId}, #{w.name}, #{w.nameNorm}, #{w.environment}, #{w.criticality},
+		        #{w.manager,jdbcType=VARCHAR}, #{w.note,jdbcType=VARCHAR}, #{actorId}, #{actorId})
+		RETURNING id
+	</select>
+
+	<update id="updateSystem">
+		UPDATE app.system_master
+		SET team_id = #{w.teamId}, name = #{w.name}, name_norm = #{w.nameNorm}, environment = #{w.environment},
+		    criticality = #{w.criticality}, manager = #{w.manager,jdbcType=VARCHAR}, note = #{w.note,jdbcType=VARCHAR},
+		    row_version = row_version + 1, updated_at = now(), updated_by = #{actorId}
+		WHERE id = #{id} AND row_version = #{expectedRowVersion}
+	</update>
+
+	<update id="updateSystemStatus">
+		UPDATE app.system_master
+		SET status = #{status}, status_reason = #{reason,jdbcType=VARCHAR},
+		    row_version = row_version + 1, updated_at = now(), updated_by = #{actorId}
+		WHERE id = #{id} AND row_version = #{expectedRowVersion} AND status &lt;&gt; #{status}
+	</update>
+
+	<delete id="deleteSystem">
+		DELETE FROM app.system_master WHERE id = #{id} AND row_version = #{expectedRowVersion}
+	</delete>
+
+	<select id="countAssetsOfSystem" resultType="long" flushCache="true" useCache="false">
+		SELECT count(*) FROM app.asset WHERE system_id = #{systemId}
+	</select>
+
+	<select id="countSoftwareOfSystem" resultType="long" flushCache="true" useCache="false">
+		SELECT count(*) FROM app.asset_software w JOIN app.asset a ON a.id = w.asset_id WHERE a.system_id = #{systemId}
+	</select>
+
+	<!-- ============================================================ 이력 -->
+
+	<insert id="insertHistory">
+		INSERT INTO app.organization_history (object_type, object_id, change_type, before_value, after_value, reason, changed_by)
+		VALUES (#{objectType}, #{objectId}, #{changeType}, #{beforeValue,jdbcType=OTHER}, #{afterValue,jdbcType=OTHER},
+		        #{reason,jdbcType=VARCHAR}, #{actorId})
+	</insert>
+
+	<select id="selectHistory" resultType="com.security.persistence.inventory.InventoryRows$HistoryRow" flushCache="true" useCache="false">
+		SELECT h.id, h.change_type, h.before_value::text AS before_value, h.after_value::text AS after_value, h.reason,
+		       u.login_id AS changed_by_login, h.changed_at
+		FROM app.organization_history h
+		JOIN app.users u ON u.id = h.changed_by
+		WHERE h.object_type = #{objectType} AND h.object_id = #{objectId}
+		ORDER BY h.changed_at DESC, h.id DESC
+		LIMIT #{limit}
+	</select>
+
+</mapper>

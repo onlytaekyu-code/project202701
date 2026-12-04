@@ -1,0 +1,75 @@
+<%@ page pageEncoding="UTF-8" %>
+<%-- 대상 화면(SCR-07·08) 코드 표시 이름. 스크립트는 readCodeLabels()로 읽는다. 공통코드(자산 유형·제품 분류)는 API 라벨을 쓴다. --%>
+<div id="code-labels" hidden>
+	<span data-group="environment" data-code="PROD">운영</span>
+	<span data-group="environment" data-code="DEV">개발</span>
+	<span data-group="environment" data-code="TEST">검증</span>
+	<span data-group="environment" data-code="DR">DR</span>
+	<span data-group="systemStatus" data-code="OPERATING">운영</span>
+	<span data-group="systemStatus" data-code="SUSPENDED">중지</span>
+	<span data-group="systemStatus" data-code="RETIRED">폐기</span>
+	<span data-group="criticality" data-code="HIGH">상</span>
+	<span data-group="criticality" data-code="MEDIUM">중</span>
+	<span data-group="criticality" data-code="LOW">하</span>
+	<span data-group="criticality" data-code="UNDECIDED">미정</span>
+	<span data-group="orgStatus" data-code="ACTIVE">사용</span>
+	<span data-group="orgStatus" data-code="INACTIVE">미사용</span>
+	<span data-group="assetStatus" data-code="ACTIVE">사용</span>
+	<span data-group="assetStatus" data-code="RETIRED">폐기</span>
+	<span data-group="softwareStatus" data-code="IN_USE">사용</span>
+	<span data-group="softwareStatus" data-code="NOT_USED">미사용</span>
+	<span data-group="softwareStatus" data-code="RETIRED">폐기</span>
+	<span data-group="mapping" data-code="LINKED">연결</span>
+	<span data-group="mapping" data-code="UNMAPPED">미매핑</span>
+	<span data-group="mapping" data-code="AMBIGUOUS">확인 필요</span>
+	<span data-group="source" data-code="MANUAL">수동</span>
+	<span data-group="source" data-code="XLSX">파일</span>
+	<span data-group="source" data-code="COLLECTOR">수집</span>
+	<span data-group="change" data-code="CREATE">등록</span>
+	<span data-group="change" data-code="UPDATE">수정</span>
+	<span data-group="change" data-code="MOVE">이관·이동</span>
+	<span data-group="change" data-code="STATUS">상태 변경</span>
+	<span data-group="change" data-code="DELETE">삭제</span>
+	<span data-group="field" data-code="name">이름</span>
+	<span data-group="field" data-code="note">비고</span>
+	<span data-group="field" data-code="status">상태</span>
+	<span data-group="field" data-code="companyId">회사 ID</span>
+	<span data-group="field" data-code="companyName">회사</span>
+	<span data-group="field" data-code="teamId">팀 ID</span>
+	<span data-group="field" data-code="teamName">팀</span>
+	<span data-group="field" data-code="systemCode">시스템 코드</span>
+	<span data-group="field" data-code="systemId">시스템 ID</span>
+	<span data-group="field" data-code="environment">환경</span>
+	<span data-group="field" data-code="criticality">중요도</span>
+	<span data-group="field" data-code="manager">담당자</span>
+	<span data-group="field" data-code="assetCount">자산 수</span>
+	<span data-group="field" data-code="softwareCount">제품 수</span>
+	<span data-group="field" data-code="assetCode">자산 코드</span>
+	<span data-group="field" data-code="assetId">자산 ID</span>
+	<span data-group="field" data-code="hostname">호스트명</span>
+	<span data-group="field" data-code="assetType">자산 유형</span>
+	<span data-group="field" data-code="role">역할</span>
+	<span data-group="field" data-code="ipAddresses">IP</span>
+	<span data-group="field" data-code="productId">표준 제품 ID</span>
+	<span data-group="field" data-code="mappingStatus">연결 상태</span>
+	<span data-group="field" data-code="vendorRaw">제조사</span>
+	<span data-group="field" data-code="productRaw">제품명</span>
+	<span data-group="field" data-code="categoryCode">분류</span>
+	<span data-group="field" data-code="versionRaw">버전</span>
+	<span data-group="field" data-code="versionStatus">버전 상태</span>
+	<span data-group="field" data-code="edition">에디션</span>
+	<span data-group="field" data-code="build">빌드·커널</span>
+	<span data-group="field" data-code="patch">패치</span>
+	<span data-group="field" data-code="architecture">아키텍처</span>
+	<span data-group="field" data-code="packageName">패키지</span>
+	<span data-group="field" data-code="installPath">설치 경로</span>
+	<span data-group="field" data-code="ports">포트</span>
+	<span data-group="field" data-code="cpe">CPE</span>
+	<span data-group="field" data-code="purl">PURL</span>
+	<span data-group="field" data-code="checkEnabled">점검 포함</span>
+	<span data-group="field" data-code="excludeReason">제외 사유</span>
+	<span data-group="field" data-code="evidence">근거</span>
+	<span data-group="field" data-code="verifiedOn">확인일</span>
+	<span data-group="field" data-code="verifiedUnknown">확인일 미상</span>
+	<span data-group="field" data-code="source">출처</span>
+</div>

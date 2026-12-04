@@ -1307,3 +1307,84 @@ span[aria-invalid="true"] {
 .sticky-actions:empty {
 	display: none;
 }
+
+/* ---- sub01 대상(SCR-07 회사·팀·시스템, SCR-08 자산·제품, DEV-03) ---- */
+
+/* 왼쪽 조직 트리(좁게), 오른쪽 목록·상세. 1280px 미만에서는 위아래로 놓는다. */
+.org-layout {
+	display: grid;
+	grid-template-columns: minmax(220px, 1fr) minmax(0, 3fr);
+	gap: var(--space-2);
+	align-items: start;
+}
+
+@media (max-width: 1279px) {
+	.org-layout {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+
+.org-layout__main > * + * {
+	margin-top: var(--space-2);
+}
+
+.org-tree,
+.org-tree ul {
+	margin: 0;
+	padding-left: var(--space-2);
+	list-style: none;
+}
+
+.org-tree {
+	padding-left: 0;
+}
+
+.org-tree li {
+	margin: 2px 0;
+}
+
+.org-tree button {
+	padding: 2px 4px;
+	border: 0;
+	border-radius: 4px;
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+
+.org-tree button:hover {
+	color: var(--color-primary);
+}
+
+/* 선택한 항목은 굵기와 밑줄로도 구분한다(색만으로 구분하지 않음). */
+.org-tree button[aria-current="true"] {
+	font-weight: 700;
+	text-decoration: underline;
+	color: var(--color-primary);
+}
+
+.org-tree__all {
+	margin: var(--space-1) 0;
+}
+
+.org-tree__meta {
+	margin-left: 4px;
+	color: var(--color-muted);
+	font-size: 12px;
+}
+
+.section-title {
+	margin: var(--space-2) 0 var(--space-1);
+	font-size: 15px;
+	font-weight: 600;
+}
+
+.nowrap {
+	white-space: nowrap;
+}
+
+.cell-stack > * + * {
+	margin-top: 2px;
+}

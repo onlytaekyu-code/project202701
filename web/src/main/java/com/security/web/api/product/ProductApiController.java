@@ -170,7 +170,7 @@ public class ProductApiController {
 	}
 
 	/**
-	 * 등록 요청 처리(D-057). action CREATE는 vendorName~purl로 표준 제품을 새로 등록하고, LINK는 productId에 연결하며,
+	 * 등록 요청 처리(D-062). action CREATE는 vendorName~purl로 표준 제품을 새로 등록하고, LINK는 productId에 연결하며,
 	 * REJECT는 note(사유) 필수. 편집본 연결은 작업자가 편집 탭에서 한다.
 	 */
 	public record ResolveRequest(@Size(max = 20) String action, UUID productId, @Size(max = 300) String vendorName,

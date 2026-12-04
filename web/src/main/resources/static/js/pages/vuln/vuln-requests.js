@@ -1,9 +1,9 @@
 /*
- * 관리자 요청 목록(DEV-02, D-056). 관리자 승인은 이 화면에서 한다.
+ * 관리자 요청 목록(DEV-02, D-061). 관리자 승인은 이 화면에서 한다.
  * - 검토 요청: GET /api/v1/admin/review-requests(승인 대기 판), 상세 GET /api/v1/advisory-revisions/{id}/draft,
  *   승인 POST .../approve {expectedRowVersion, confirmConflict, note}, 반려 POST .../reject {expectedRowVersion, reason}
  * - 등록 요청: GET /api/v1/admin/product-requests, 처리 POST .../{id}/resolve
- *   (CREATE 요청 정보로 표준 제품 등록, LINK 기존 제품 연결, REJECT 반려, D-057. 편집본 연결은 작업자가 편집 탭에서 한다)
+ *   (CREATE 요청 정보로 표준 제품 등록, LINK 기존 제품 연결, REJECT 반려, D-062. 편집본 연결은 작업자가 편집 탭에서 한다)
  * - 탭 숫자: .../review-requests/pending-count, .../product-requests/pending-count
  * - 주소의 ?revision=<판 ID>이면 그 판을 바로 연다(추출 검토 편집 탭의 링크).
  * - 서버 값은 textContent로만 넣는다. 화면은 판정하지 않는다. 승인 조건 검사는 서버가 한다.

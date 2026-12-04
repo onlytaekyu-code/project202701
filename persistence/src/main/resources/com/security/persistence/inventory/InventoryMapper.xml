@@ -1,0 +1,302 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  asset, asset_history, asset_software, asset_software_history(V012).
+  모든 값은 #{...} 바인딩으로 전달한다(CLAUDE.md §8.1). LIKE 값은 서비스가 LikePatterns로 escape한 값이며 ESCAPE '\'를 명시한다.
+  정렬 키·확인 필터는 서비스가 허용 목록에서 고른 값을 choose로 고정 SQL에 대응시킨다.
+  배열(ip_addresses text[], ports integer[])은 서비스가 검증·정규화한 값을 쉼표로 이어 바인딩하고 string_to_array로 바꾼다
+  (IP·포트 값에는 쉼표가 없다). 조회는 array_to_string으로 돌려준다.
+  "확인 필요" 설치 제품: 폐기가 아니고 미매핑·확인 필요·버전 미확인·확인일 미상 중 하나(D-063-9·10·11).
+-->
+<mapper namespace="com.security.persistence.inventory.InventoryMapper">
+
+	<!-- ============================================================ 자산 -->
+
+	<sql id="assetColumns">
+		a.id, a.system_id, s.system_code, s.name AS system_name, s.status AS system_status, s.team_id, t.name AS team_name,
+		t.company_id, c.name AS company_name, a.asset_code, a.hostname, a.hostname_norm, a.asset_type,
+		at.label AS asset_type_label, a.role, array_to_string(a.ip_addresses, ',') AS ip_text, a.status, a.status_reason,
+		a.note, a.row_version, a.updated_at, u.login_id AS updated_by_login,
+		(SELECT count(*) FROM app.asset_software w WHERE w.asset_id = a.id) AS software_count,
+		(SELECT concat_ws(' ', w.product_raw, w.version_raw) FROM app.asset_software w
+		  WHERE w.asset_id = a.id AND w.category_code = 'OS' AND w.status = 'IN_USE'
+		  ORDER BY w.created_at, w.id LIMIT 1) AS os_label,
+		(SELECT max(w.verified_on) FROM app.asset_software w WHERE w.asset_id = a.id AND w.status &lt;&gt; 'RETIRED') AS last_verified_on,
+		(SELECT count(*) FROM app.asset_software w
+		  WHERE w.asset_id = a.id AND w.status &lt;&gt; 'RETIRED'
+		    AND (w.mapping_status &lt;&gt; 'LINKED' OR w.version_status = 'UNKNOWN' OR w.verified_unknown)) AS attention_count
+	</sql>
+
+	<sql id="assetFrom">
+		FROM app.asset a
+		JOIN app.system_master s ON s.id = a.system_id
+		JOIN app.organization_team t ON t.id = s.team_id
+		JOIN app.company c ON c.id = t.company_id
+		JOIN app.asset_type at ON at.code = a.asset_type
+		JOIN app.users u ON u.id = a.updated_by
+	</sql>
+
+	<sql id="assetWhere">
+		<where>
+			<if test="companyId != null">
+				t.company_id = #{companyId}
+			</if>
+			<if test="teamId != null">
+				AND s.team_id = #{teamId}
+			</if>
+			<if test="systemId != null">
+				AND a.system_id = #{systemId}
+			</if>
+			<if test="textPattern != null">
+				AND (a.hostname ILIKE #{textPattern} ESCAPE '\' OR a.asset_code ILIKE #{textPattern} ESCAPE '\'
+				     OR array_to_string(a.ip_addresses, ' ') ILIKE #{textPattern} ESCAPE '\')
+			</if>
+			<if test="productPattern != null">
+				AND EXISTS (SELECT 1 FROM app.asset_software w
+				            LEFT JOIN app.product_master p ON p.id = w.product_id
+				            WHERE w.asset_id = a.id
+				              AND (w.vendor_raw ILIKE #{productPattern} ESCAPE '\' OR w.product_raw ILIKE #{productPattern} ESCAPE '\'
+				                   OR p.vendor_name ILIKE #{productPattern} ESCAPE '\' OR p.product_name ILIKE #{productPattern} ESCAPE '\'))
+			</if>
+			<if test="assetType != null">
+				AND a.asset_type = #{assetType}
+			</if>
+			<if test="status != null">
+				AND a.status = #{status}
+			</if>
+			<if test="attention != null">
+				AND EXISTS (SELECT 1 FROM app.asset_software w
+				            WHERE w.asset_id = a.id AND w.status &lt;&gt; 'RETIRED'
+				<choose>
+					<when test="attention == 'UNMAPPED'">AND w.mapping_status &lt;&gt; 'LINKED'</when>
+					<when test="attention == 'VERSION_UNKNOWN'">AND w.version_status = 'UNKNOWN'</when>
+					<otherwise>AND w.verified_unknown</otherwise>
+				</choose>
+				)
+			</if>
+		</where>
+	</sql>
+
+	<select id="countAssets" resultType="long" flushCache="true" useCache="false">
+		SELECT count(*)
+		FROM app.asset a
+		JOIN app.system_master s ON s.id = a.system_id
+		JOIN app.organization_team t ON t.id = s.team_id
+		<include refid="assetWhere"/>
+	</select>
+
+	<select id="selectAssets" resultType="com.security.persistence.inventory.InventoryRows$AssetRow" flushCache="true" useCache="false">
+		SELECT <include refid="assetColumns"/>
+		<include refid="assetFrom"/>
+		<include refid="assetWhere"/>
+		ORDER BY
+		<choose>
+			<when test="sortKey == 'assetCode'">a.asset_code <if test="desc">DESC</if>,</when>
+			<when test="sortKey == 'hostname'">a.hostname_norm <if test="desc">DESC</if>,</when>
+			<when test="sortKey == 'assetType'">at.sort_order <if test="desc">DESC</if>,</when>
+			<when test="sortKey == 'softwareCount'">software_count <if test="desc">DESC</if>,</when>
+			<when test="sortKey == 'lastVerifiedOn'">last_verified_on <if test="desc">DESC</if> NULLS LAST,</when>
+			<otherwise>a.updated_at <if test="desc">DESC</if>,</otherwise>
+		</choose>
+		a.id <if test="desc">DESC</if>
+		LIMIT #{limit} OFFSET #{offset}
+	</select>
+
+	<select id="selectAsset" resultType="com.security.persistence.inventory.InventoryRows$AssetRow" flushCache="true" useCache="false">
+		SELECT <include refid="assetColumns"/>
+		<include refid="assetFrom"/>
+		WHERE a.id = #{id}
+	</select>
+
+	<select id="selectAssetForUpdate" resultType="com.security.persistence.inventory.InventoryRows$AssetRow" flushCache="true" useCache="false">
+		SELECT a.id, a.system_id, a.asset_code, a.hostname, a.hostname_norm, a.asset_type, a.role,
+		       array_to_string(a.ip_addresses, ',') AS ip_text, a.status, a.status_reason, a.note, a.row_version
+		FROM app.asset a
+		WHERE a.id = #{id}
+		FOR UPDATE
+	</select>
+
+	<select id="selectAssetByHostname" resultType="com.security.persistence.inventory.InventoryRows$AssetRow" flushCache="true" useCache="false">
+		SELECT a.id, a.asset_code, a.hostname
+		FROM app.asset a
+		WHERE a.system_id = #{systemId}
+		  AND a.hostname_norm = #{hostnameNorm}
+		<if test="excludeId != null">
+		  AND a.id &lt;&gt; #{excludeId}
+		</if>
+		LIMIT 1
+	</select>
+
+	<select id="selectHostnameElsewhere" resultType="com.security.persistence.inventory.InventoryRows$HostnameRow" flushCache="true" useCache="false">
+		SELECT a.id, a.asset_code, s.system_code, s.name AS system_name
+		FROM app.asset a
+		JOIN app.system_master s ON s.id = a.system_id
+		WHERE a.hostname_norm = #{hostnameNorm}
+		  AND a.system_id &lt;&gt; #{systemId}
+		ORDER BY a.asset_code
+		LIMIT #{limit}
+	</select>
+
+	<select id="insertAsset" resultType="java.util.UUID" flushCache="true" useCache="false">
+		INSERT INTO app.asset (system_id, hostname, hostname_norm, asset_type, role, ip_addresses, note, created_by, updated_by)
+		VALUES (#{w.systemId}, #{w.hostname}, #{w.hostnameNorm}, #{w.assetType}, #{w.role,jdbcType=VARCHAR},
+		        string_to_array(#{w.ipText}, ',')::text[], #{w.note,jdbcType=VARCHAR}, #{actorId}, #{actorId})
+		RETURNING id
+	</select>
+
+	<update id="updateAsset">
+		UPDATE app.asset
+		SET system_id = #{w.systemId}, hostname = #{w.hostname}, hostname_norm = #{w.hostnameNorm},
+		    asset_type = #{w.assetType}, role = #{w.role,jdbcType=VARCHAR},
+		    ip_addresses = string_to_array(#{w.ipText}, ',')::text[], note = #{w.note,jdbcType=VARCHAR},
+		    row_version = row_version + 1, updated_at = now(), updated_by = #{actorId}
+		WHERE id = #{id} AND row_version = #{expectedRowVersion}
+	</update>
+
+	<update id="updateAssetStatus">
+		UPDATE app.asset
+		SET status = #{status}, status_reason = #{reason,jdbcType=VARCHAR},
+		    row_version = row_version + 1, updated_at = now(), updated_by = #{actorId}
+		WHERE id = #{id} AND row_version = #{expectedRowVersion} AND status &lt;&gt; #{status}
+	</update>
+
+	<delete id="deleteAsset">
+		DELETE FROM app.asset WHERE id = #{id} AND row_version = #{expectedRowVersion}
+	</delete>
+
+	<select id="countSoftwareOfAsset" resultType="long" flushCache="true" useCache="false">
+		SELECT count(*) FROM app.asset_software WHERE asset_id = #{assetId}
+	</select>
+
+	<insert id="insertAssetHistory">
+		INSERT INTO app.asset_history (asset_id, change_type, before_value, after_value, reason, changed_by)
+		VALUES (#{assetId}, #{changeType}, #{beforeValue,jdbcType=OTHER}, #{afterValue,jdbcType=OTHER},
+		        #{reason,jdbcType=VARCHAR}, #{actorId})
+	</insert>
+
+	<select id="selectAssetHistory" resultType="com.security.persistence.inventory.InventoryRows$HistoryRow" flushCache="true" useCache="false">
+		SELECT h.id, h.change_type, h.before_value::text AS before_value, h.after_value::text AS after_value, h.reason,
+		       u.login_id AS changed_by_login, h.changed_at
+		FROM app.asset_history h
+		JOIN app.users u ON u.id = h.changed_by
+		WHERE h.asset_id = #{assetId}
+		ORDER BY h.changed_at DESC, h.id DESC
+		LIMIT #{limit}
+	</select>
+
+	<!-- ============================================================ 설치 제품 -->
+
+	<sql id="softwareColumns">
+		w.id, w.asset_id, a.asset_code, a.asset_type, a.system_id, w.product_id, p.vendor_name AS product_vendor_name,
+		p.product_name, p.status AS product_status, p.version_scheme AS product_scheme, w.mapping_status, w.vendor_raw,
+		w.product_raw, w.category_code, cat.label AS category_label, w.version_raw, w.version_status, w.edition, w.build,
+		w.patch, w.architecture, w.package_name, w.install_path, array_to_string(w.ports, ',') AS ports_text, w.cpe, w.purl,
+		w.instance_key, w.status, w.check_enabled, w.exclude_reason, w.evidence, w.verified_on, w.verified_unknown,
+		w.effective_source, w.note, w.row_version, w.updated_at, u.login_id AS updated_by_login
+	</sql>
+
+	<sql id="softwareFrom">
+		FROM app.asset_software w
+		JOIN app.asset a ON a.id = w.asset_id
+		JOIN app.product_category cat ON cat.code = w.category_code
+		LEFT JOIN app.product_master p ON p.id = w.product_id
+		JOIN app.users u ON u.id = w.updated_by
+	</sql>
+
+	<select id="selectSoftwareByAsset" resultType="com.security.persistence.inventory.InventoryRows$SoftwareRow" flushCache="true" useCache="false">
+		SELECT <include refid="softwareColumns"/>
+		<include refid="softwareFrom"/>
+		WHERE w.asset_id = #{assetId}
+		ORDER BY CASE w.status WHEN 'IN_USE' THEN 0 WHEN 'NOT_USED' THEN 1 ELSE 2 END, cat.sort_order,
+		         lower(w.product_raw), w.id
+	</select>
+
+	<select id="selectSoftware" resultType="com.security.persistence.inventory.InventoryRows$SoftwareRow" flushCache="true" useCache="false">
+		SELECT <include refid="softwareColumns"/>
+		<include refid="softwareFrom"/>
+		WHERE w.id = #{id}
+	</select>
+
+	<select id="selectSoftwareForUpdate" resultType="com.security.persistence.inventory.InventoryRows$SoftwareRow" flushCache="true" useCache="false">
+		SELECT w.id, w.asset_id, w.product_id, w.mapping_status, w.vendor_raw, w.product_raw, w.category_code, w.version_raw,
+		       w.version_status, w.edition, w.build, w.patch, w.architecture, w.package_name, w.install_path,
+		       array_to_string(w.ports, ',') AS ports_text, w.cpe, w.purl, w.instance_key, w.status, w.check_enabled,
+		       w.exclude_reason, w.evidence, w.verified_on, w.verified_unknown, w.effective_source, w.note, w.row_version
+		FROM app.asset_software w
+		WHERE w.id = #{id}
+		FOR UPDATE
+	</select>
+
+	<select id="selectSoftwareByInstanceKey" resultType="java.util.UUID" flushCache="true" useCache="false">
+		SELECT w.id
+		FROM app.asset_software w
+		WHERE w.asset_id = #{assetId}
+		  AND w.instance_key = #{instanceKey}
+		<if test="excludeId != null">
+		  AND w.id &lt;&gt; #{excludeId}
+		</if>
+		LIMIT 1
+	</select>
+
+	<select id="insertSoftware" resultType="java.util.UUID" flushCache="true" useCache="false">
+		INSERT INTO app.asset_software (asset_id, product_id, mapping_status, vendor_raw, product_raw, category_code,
+		                                version_raw, version_status, edition, build, patch, architecture, package_name,
+		                                install_path, ports, cpe, purl, instance_key, status, check_enabled, exclude_reason,
+		                                evidence, verified_on, verified_unknown, effective_source, note, created_by, updated_by)
+		VALUES (#{w.assetId}, #{w.productId,jdbcType=OTHER}, #{w.mappingStatus}, #{w.vendorRaw}, #{w.productRaw},
+		        #{w.categoryCode}, #{w.versionRaw,jdbcType=VARCHAR}, #{w.versionStatus}, #{w.edition,jdbcType=VARCHAR},
+		        #{w.build,jdbcType=VARCHAR}, #{w.patch,jdbcType=VARCHAR}, #{w.architecture,jdbcType=VARCHAR},
+		        #{w.packageName,jdbcType=VARCHAR}, #{w.installPath,jdbcType=VARCHAR},
+		        string_to_array(#{w.portsText,jdbcType=VARCHAR}, ',')::integer[], #{w.cpe,jdbcType=VARCHAR},
+		        #{w.purl,jdbcType=VARCHAR}, #{w.instanceKey}, #{w.status}, #{w.checkEnabled},
+		        #{w.excludeReason,jdbcType=VARCHAR}, #{w.evidence,jdbcType=VARCHAR}, #{w.verifiedOn,jdbcType=DATE},
+		        #{w.verifiedUnknown}, #{w.effectiveSource}, #{w.note,jdbcType=VARCHAR}, #{actorId}, #{actorId})
+		RETURNING id
+	</select>
+
+	<update id="updateSoftware">
+		UPDATE app.asset_software
+		SET product_id = #{w.productId,jdbcType=OTHER}, mapping_status = #{w.mappingStatus}, vendor_raw = #{w.vendorRaw},
+		    product_raw = #{w.productRaw}, category_code = #{w.categoryCode}, version_raw = #{w.versionRaw,jdbcType=VARCHAR},
+		    version_status = #{w.versionStatus}, edition = #{w.edition,jdbcType=VARCHAR}, build = #{w.build,jdbcType=VARCHAR},
+		    patch = #{w.patch,jdbcType=VARCHAR}, architecture = #{w.architecture,jdbcType=VARCHAR},
+		    package_name = #{w.packageName,jdbcType=VARCHAR}, install_path = #{w.installPath,jdbcType=VARCHAR},
+		    ports = string_to_array(#{w.portsText,jdbcType=VARCHAR}, ',')::integer[], cpe = #{w.cpe,jdbcType=VARCHAR},
+		    purl = #{w.purl,jdbcType=VARCHAR}, instance_key = #{w.instanceKey}, status = #{w.status},
+		    check_enabled = #{w.checkEnabled}, exclude_reason = #{w.excludeReason,jdbcType=VARCHAR},
+		    evidence = #{w.evidence,jdbcType=VARCHAR}, verified_on = #{w.verifiedOn,jdbcType=DATE},
+		    verified_unknown = #{w.verifiedUnknown}, effective_source = #{w.effectiveSource}, note = #{w.note,jdbcType=VARCHAR},
+		    row_version = row_version + 1, updated_at = now(), updated_by = #{actorId}
+		WHERE id = #{id} AND row_version = #{expectedRowVersion}
+	</update>
+
+	<update id="updateSoftwareStatus">
+		UPDATE app.asset_software
+		SET status = #{status}, check_enabled = #{checkEnabled}, exclude_reason = #{excludeReason,jdbcType=VARCHAR},
+		    evidence = #{evidence,jdbcType=VARCHAR}, row_version = row_version + 1, updated_at = now(), updated_by = #{actorId}
+		WHERE id = #{id} AND row_version = #{expectedRowVersion}
+	</update>
+
+	<update id="moveSoftware">
+		UPDATE app.asset_software
+		SET asset_id = #{assetId}, row_version = row_version + 1, updated_at = now(), updated_by = #{actorId}
+		WHERE id = #{id} AND row_version = #{expectedRowVersion}
+	</update>
+
+	<insert id="insertSoftwareHistory">
+		INSERT INTO app.asset_software_history (software_id, change_type, before_value, after_value, reason, source, changed_by)
+		VALUES (#{softwareId}, #{changeType}, #{beforeValue,jdbcType=OTHER}, #{afterValue}, #{reason,jdbcType=VARCHAR},
+		        #{source}, #{actorId})
+	</insert>
+
+	<select id="selectSoftwareHistory" resultType="com.security.persistence.inventory.InventoryRows$HistoryRow" flushCache="true" useCache="false">
+		SELECT h.id, h.change_type, h.before_value::text AS before_value, h.after_value::text AS after_value, h.reason,
+		       h.source, u.login_id AS changed_by_login, h.changed_at
+		FROM app.asset_software_history h
+		JOIN app.users u ON u.id = h.changed_by
+		WHERE h.software_id = #{softwareId}
+		ORDER BY h.changed_at DESC, h.id DESC
+		LIMIT #{limit}
+	</select>
+
+</mapper>

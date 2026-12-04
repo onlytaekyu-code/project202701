@@ -3,8 +3,8 @@
  * - 조회: GET /api/v1/advisory-revisions/{id}/draft (상태, 편집본, 표준 제품 이름, 이름 일치, 상충, 재수신 연결 행, 이전 승인판)
  * - 편집 시작 POST .../draft, 임시 저장 PUT .../draft, 검토 요청 .../submit,
  *   추가자료 필요 .../defer, 다시 열기 .../reopen, 재수신 연결 .../link·unlink,
- *   제품 등록 요청 .../product-requests(등록할 표준 제품 정보 포함, D-057)
- * - 관리자 승인·반려는 관리 > 요청 목록(vuln-requests.js)에서 한다(D-056). 이 탭은 위치만 안내한다.
+ *   제품 등록 요청 .../product-requests(등록할 표준 제품 정보 포함, D-062)
+ * - 관리자 승인·반려는 관리 > 요청 목록(vuln-requests.js)에서 한다(D-061). 이 탭은 위치만 안내한다.
  * - 모든 상태 변경은 expectedRowVersion을 보낸다. 409면 최신 상태를 다시 읽는다.
  * - 서버 오류 경로(products[0].conditions[1].upper 등)는 data-path가 같은 입력란에 표시하고 오류 요약에 모은다.
  * - 서버 값은 textContent로만 넣는다(dom.js el/setText). 화면은 판정하지 않는다. 승인 조건 검사는 서버가 한다.
@@ -1036,7 +1036,7 @@ export function createDraftEditor(options) {
 		return categoriesPromise;
 	}
 
-	/** 표준 제품 등록 요청(D-057): 등록할 표준 제품 필수 정보와 메모를 적는다. 원문 이름은 행의 값을 그대로 보낸다. */
+	/** 표준 제품 등록 요청(D-062): 등록할 표준 제품 필수 정보와 메모를 적는다. 원문 이름은 행의 값을 그대로 보낸다. */
 	async function requestProduct(product) {
 		const form = document.getElementById("request-form");
 		const field = (name) => form.elements.namedItem(name);
