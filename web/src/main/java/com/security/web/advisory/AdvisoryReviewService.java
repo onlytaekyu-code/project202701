@@ -19,6 +19,7 @@ import com.security.common.error.BusinessException;
 import com.security.common.error.ErrorCode;
 import com.security.persistence.advisory.AdvisoryAffectedCandidate;
 import com.security.persistence.advisory.AdvisoryCveCandidate;
+import com.security.persistence.advisory.AdvisoryDraftMapper;
 import com.security.persistence.advisory.AdvisoryExtractionMapper;
 import com.security.persistence.advisory.AdvisoryRevisionRow;
 import com.security.persistence.advisory.ReviewListRow;
@@ -77,13 +78,15 @@ public class AdvisoryReviewService {
 	private static final Logger log = LoggerFactory.getLogger(AdvisoryReviewService.class);
 
 	private final AdvisoryExtractionMapper extractionMapper;
+	private final AdvisoryDraftMapper draftMapper;
 	private final UploadBatchMapper uploadBatchMapper;
 	private final AuditService auditService;
 	private final JsonMapper jsonMapper;
 
-	public AdvisoryReviewService(AdvisoryExtractionMapper extractionMapper, UploadBatchMapper uploadBatchMapper,
-			AuditService auditService, JsonMapper jsonMapper) {
+	public AdvisoryReviewService(AdvisoryExtractionMapper extractionMapper, AdvisoryDraftMapper draftMapper,
+			UploadBatchMapper uploadBatchMapper, AuditService auditService, JsonMapper jsonMapper) {
 		this.extractionMapper = extractionMapper;
+		this.draftMapper = draftMapper;
 		this.uploadBatchMapper = uploadBatchMapper;
 		this.auditService = auditService;
 		this.jsonMapper = jsonMapper;
@@ -129,8 +132,11 @@ public class AdvisoryReviewService {
 		if (!command.rerun()) {
 			return new ExtractResult(loadDetail(receipt), false);
 		}
-		if (!"DRAFT".equals(existing.getStatus())) {
-			throw reject(actor, existing.getId(), ErrorCode.STATE_CONFLICT, "revision not draft: " + existing.getStatus());
+		if (!"DRAFT".equals(existing.getStatus()) || existing.getRevNo() != 1 || existing.isLinked()) {
+			// 정정판(2판 이상)은 수신 원문에서 다시 추출하지 않는다(V008). 재수신 연결 행도 다시 추출하지 않는다(D-060-6).
+			// 연결 행을 버전 불일치(409 REVISION_CONFLICT)로 돌려보내면 "다른 사용자가 바꿨다"로 보이므로 상태 충돌로 구분한다.
+			throw reject(actor, existing.getId(), ErrorCode.STATE_CONFLICT,
+					existing.isLinked() ? "revision linked" : "revision not draft: " + existing.getStatus());
 		}
 		if (command.expectedRowVersion() == null || command.expectedRowVersion() != existing.getRowVersion()) {
 			throw reject(actor, existing.getId(), ErrorCode.REVISION_CONFLICT, "row version mismatch");
@@ -144,6 +150,10 @@ public class AdvisoryReviewService {
 		extractionMapper.deleteCveCandidates(existing.getId());
 		extractionMapper.deleteAffectedCandidates(existing.getId());
 		insertCandidates(existing.getId(), result);
+		if (draftMapper.selectDraft(existing.getId()) != null) {
+			// 편집본은 바꾸지 않고 "후보가 바뀜"만 표시한다. 담당자가 편집본을 다시 저장하면 지워진다(D-052).
+			draftMapper.markCandidateChanged(existing.getId());
+		}
 		audit(actor, AuditAction.ADVISORY_EXTRACT, existing.getId(), result, true);
 		return new ExtractResult(loadDetail(receipt), false);
 	}
@@ -264,10 +274,13 @@ public class AdvisoryReviewService {
 		List<CveView> cves = List.of();
 		List<CandidateView> candidates = List.of();
 		if (revision != null) {
-			cves = extractionMapper.selectCveCandidates(revision.getId()).stream()
+			// 자동 후보는 1판에만 있다. 정정판이면 1판의 후보를 보인다.
+			UUID candidateRevisionId = revision.getRevNo() == 1 ? revision.getId()
+					: draftMapper.selectFirstRevisionId(revision.getAdvisoryId());
+			cves = extractionMapper.selectCveCandidates(candidateRevisionId).stream()
 					.map(row -> new CveView(row.getCveId(), row.getOccurrences(), row.getFirstLine()))
 					.toList();
-			candidates = extractionMapper.selectAffectedCandidates(revision.getId()).stream()
+			candidates = extractionMapper.selectAffectedCandidates(candidateRevisionId).stream()
 					.map(this::toCandidate)
 					.toList();
 		}
@@ -286,7 +299,7 @@ public class AdvisoryReviewService {
 		return new ReviewItem(row.getReceiptId(), row.getBatchId(), row.getReportMonth(), row.getSheetName(),
 				row.getRowNo(), row.getReceiptStatus(), row.getTitle(), row.getSource(), row.getRevisionId(),
 				row.getRevisionStatus(), row.getCveCount(), row.getCandidateCount(), row.getAttachmentOnly(),
-				row.getExtractedAt());
+				row.getExtractedAt(), row.getRevNo(), Boolean.TRUE.equals(row.getLinked()));
 	}
 
 	private ReceiptView toReceipt(ReviewReceiptRow row) {
@@ -301,7 +314,7 @@ public class AdvisoryReviewService {
 		return new RevisionView(row.getId(), row.getAdvisoryId(), row.getRevNo(), row.getStatus(),
 				row.getRulesVersion(), row.getExtractedAt(), row.getExtractedByLogin(), row.getCveCount(),
 				row.getCandidateCount(), row.isAffectedSection(), row.isAttachmentOnly(), row.isTruncated(),
-				row.getRowVersion());
+				row.getRowVersion(), row.isLinked());
 	}
 
 	private CandidateView toCandidate(AdvisoryAffectedCandidate row) {
@@ -318,7 +331,8 @@ public class AdvisoryReviewService {
 
 	private static SameAdvisoryView toSame(SameAdvisoryRow row) {
 		return new SameAdvisoryView(row.getReceiptId(), row.getReportMonth(), row.getOriginalFilename(),
-				row.getSheetName(), row.getRowNo(), row.getRevisionStatus());
+				row.getSheetName(), row.getRowNo(), row.getRevisionStatus(), row.getAdvisoryId(),
+				row.getLinkedAdvisoryId());
 	}
 
 	private List<String> decodeStrings(JsonbValue value) {

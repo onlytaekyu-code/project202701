@@ -3,7 +3,7 @@
 --   로그인 ID admin  / 표시 이름 admin
 --
 -- 실행: 개발자. project202701 DB에 관리자 계정 또는 p27_migration으로 접속해 실행한다(pgAdmin 가능).
---   db-migration V001~V002 적용 후 1회.
+--   db-migration 적용 후 1회(V001이 만든 users·user_roles·audit_logs를 쓴다. 보통 최신 migration까지 한 번에 적용한 뒤 실행).
 -- 비밀번호: 아래 두 계정의 '초기비밀번호' 자리에 실제 비밀번호를 직접 적는다(각 72바이트 이하).
 --   DB 안에서 BCrypt cost 12로 해시해 저장한다(D-020).
 --   비밀번호를 적은 상태로 이 파일을 저장·커밋하지 않는다. 실행 후 pgAdmin Query History의 실행 기록도 지운다.

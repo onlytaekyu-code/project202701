@@ -1,5 +1,5 @@
 /*
- * sub01 SCR-04 공지 추출 검토(DEV-02-01).
+ * sub01 SCR-04 공지 추출 검토(DEV-02-01). 편집·비교 탭과 재수신 연결은 advisory-draft.js(DEV-02-02·03, D-052).
  * - 목록: GET /api/v1/advisory-reviews(reportMonth, source, status, q, batchId, page, size). 조건과 고른 공지(receipt)는 URL에 유지한다.
  * - 상세: GET /api/v1/advisory-reviews/{receiptId}. 원문(줄 번호·근거 줄 표시) / 추출 결과 / 같은 공지 후보 탭.
  * - 후보 추출: POST .../{receiptId}/extract {rerun:false}. 다시 추출은 초안만, 확인 후 {rerun:true, expectedRowVersion}.
@@ -10,11 +10,12 @@
 
 import { apiFetch } from "../../core/api.js";
 import { confirmDialog } from "../../core/dialog.js";
-import { clear, el, setText } from "../../core/dom.js";
+import { clear, el, fitToViewport, setText } from "../../core/dom.js";
 import { withBusyButton } from "../../core/form.js";
 import { formatDateTime } from "../../core/format.js";
 import { announce, describeApiError, toast } from "../../core/notify.js";
 import { PAGE_SIZES, createUrlState } from "../../core/url-state.js";
+import { FLAG_LABELS, STATUS_LABELS, createDraftEditor, describeCondition } from "./advisory-draft.js";
 
 const FILTER_KEYS = ["reportMonth", "source", "status", "q", "row", "batchId"];
 const STATE_KEYS = [...FILTER_KEYS, "receipt"];
@@ -30,14 +31,6 @@ const FIELD_LABELS = {
 	page: "페이지",
 	size: "페이지 크기",
 };
-const STATUS_LABELS = {
-	NOT_EXTRACTED: "미추출",
-	DRAFT: "초안",
-	REVIEW_REQUIRED: "검토 요청",
-	APPROVED: "승인",
-	DEFERRED: "추가자료 필요",
-	SUPERSEDED: "효력 종료",
-};
 const STATUS_BADGE = {
 	NOT_EXTRACTED: "badge--neutral",
 	DRAFT: "badge--info",
@@ -45,13 +38,7 @@ const STATUS_BADGE = {
 	APPROVED: "badge--success",
 	DEFERRED: "badge--warning",
 	SUPERSEDED: "badge--neutral",
-};
-const FLAG_LABELS = {
-	BRANCH_ESTIMATED: "계열 추정",
-	REVIEW_REQUIRED: "확인 필요",
-	VENDOR_SPECIFIC: "제조사 고유 표기",
-	WILDCARD: "자리표시(x)",
-	UNPARSED: "해석 불가",
+	LINKED: "badge--neutral",
 };
 
 const page = document.getElementById("advisory-review-page");
@@ -79,15 +66,46 @@ if (page) {
 	const detailBody = document.getElementById("detail-body");
 	const detailMeta = document.getElementById("detail-meta");
 	const detailSection = detailBody.closest(".review-layout__detail");
+	fitToViewport(detailSection);
 	const rerunDialog = document.getElementById("rerun-dialog");
 	const batchDialog = document.getElementById("batch-dialog");
+	const unsavedDialog = document.getElementById("unsaved-dialog");
 	const tabs = [...page.querySelectorAll('[role="tab"]')];
+	const editTab = document.getElementById("tab-edit");
 
 	let state = urlState.read();
 	let totalPages = 1;
 	let listSeq = 0;
 	let detailSeq = 0;
 	let detail = null;
+
+	const editor = createDraftEditor({
+		page,
+		canApprove: page.getAttribute("data-can-approve") === "true",
+		showAlert: (message, traceId, kind) => showAlert(message, traceId, kind),
+		hideAlert: () => hideAlert(),
+		onChanged: () => {
+			loadList();
+			if (state.receipt) {
+				loadDetail(state.receipt, { tab: "tab-edit" });
+			}
+		},
+		onView: (revisionState) => {
+			if (detail) {
+				// 편집본 저장·검토 요청 등으로 판 row_version이 올라가면 이 화면의 값도 맞춘다
+				// (다시 추출이 옛 row_version을 보내 409가 나지 않게).
+				if (revisionState && detail.revision && detail.revision.id === revisionState.revisionId) {
+					detail.revision.rowVersion = revisionState.rowVersion;
+				}
+				renderSame(detail.sameAdvisories);
+			}
+		},
+	});
+
+	/** 저장하지 않은 편집이 있으면 버릴지 묻는다. */
+	async function confirmLeave() {
+		return !editor.isDirty() || confirmDialog(unsavedDialog);
+	}
 
 	// ------------------------------------------------------------ 목록
 
@@ -204,11 +222,14 @@ if (page) {
 	}
 
 	function renderRow(item) {
-		const status = item.revisionStatus || "NOT_EXTRACTED";
+		const status = item.linked ? "LINKED" : (item.revisionStatus || "NOT_EXTRACTED");
 		const row = el("tr", { "data-receipt": item.receiptId, className: item.receiptId === state.receipt ? "is-selected" : null });
 		const titleButton = el("button", { type: "button", className: "link-button cell-wrap", "data-receipt": item.receiptId },
 			item.title || "(제목 없음)");
 		const statusCell = el("td", {}, el("span", { className: "badge " + (STATUS_BADGE[status] || "") }, STATUS_LABELS[status] || status));
+		if (item.revNo && item.revNo > 1) {
+			statusCell.append(" ", el("span", { className: "badge badge--info" }, `${item.revNo}판`));
+		}
 		if (item.attachmentOnly) {
 			statusCell.append(" ", el("span", { className: "badge badge--warning" }, "첨부 참고"));
 		}
@@ -284,7 +305,10 @@ if (page) {
 	 * moved: 같은 공지 후보 탭에서 다른 수신 행으로 옮겨 온 경우(원문 탭으로 바꾸고 위치를 표시한다).
 	 * 이때만 방문 기록을 쌓고, 지금 항목에는 보던 탭을 남겨 뒤로 가기로 원래 행·탭에 돌아오게 한다.
 	 */
-	function selectReceipt(receiptId, { moved = false } = {}) {
+	async function selectReceipt(receiptId, { moved = false } = {}) {
+		if (receiptId !== state.receipt && !(await confirmLeave())) {
+			return;
+		}
 		state = { ...state, receipt: receiptId };
 		if (moved) {
 			window.history.replaceState({ tab: selectedTabId() }, "");
@@ -353,7 +377,7 @@ if (page) {
 		if (revision && revision.truncated) {
 			notices.append(el("p", { className: "alert alert--warning" }, "CVE 또는 영향 제품 줄이 상한을 넘어 일부만 추출했습니다. 원문을 확인하세요."));
 		}
-		if (revision && revision.status === "DRAFT" && revision.rulesVersion !== data.currentRulesVersion) {
+		if (revision && revision.status === "DRAFT" && !revision.linked && revision.rulesVersion !== data.currentRulesVersion) {
 			notices.append(el("p", { className: "alert alert--info" },
 				`추출 규칙이 바뀌었습니다(추출 당시 ${revision.rulesVersion}, 현재 ${data.currentRulesVersion}). 필요하면 다시 추출하세요.`));
 		}
@@ -364,7 +388,8 @@ if (page) {
 			const button = el("button", { type: "button", className: "button button--primary" }, "후보 추출");
 			button.addEventListener("click", () => withBusyButton(button, () => extract(false)));
 			actions.append(button);
-		} else if (revision.status === "DRAFT") {
+		} else if (revision.status === "DRAFT" && !revision.linked) {
+			// 재수신으로 연결된 행은 다시 추출하지 않는다(연결 해제 후 가능).
 			const button = el("button", { type: "button", className: "button button--secondary" }, "다시 추출");
 			button.addEventListener("click", () => withBusyButton(button, () => extract(true)));
 			actions.append(button);
@@ -373,6 +398,7 @@ if (page) {
 		renderSource(receipt, data.candidates);
 		renderExtract(data);
 		renderSame(data.sameAdvisories);
+		editor.load(data);
 	}
 
 	/** 제목이 같아 이동이 눈에 띄지 않으므로 원문 탭으로 바꾸고 위치 줄을 근거 줄과 같은 방식으로 표시한다. */
@@ -484,36 +510,17 @@ if (page) {
 		document.getElementById("same-empty").hidden = items.length > 0;
 		document.querySelector("#same-table").closest(".table-wrap").hidden = items.length === 0;
 		for (const item of items) {
-			const status = item.revisionStatus || "NOT_EXTRACTED";
+			const status = item.linkedAdvisoryId ? "LINKED" : (item.revisionStatus || "NOT_EXTRACTED");
 			const open = el("button", { type: "button", className: "link-button", "data-receipt": item.receiptId }, item.reportMonth);
+			const link = editor.canLink(item)
+				? el("button", { type: "button", className: "button button--secondary button--small", "data-link": item.receiptId }, "재수신으로 연결")
+				: null;
 			body.append(el("tr", {},
 				el("td", {}, open),
 				el("td", { className: "cell-wrap" }, item.originalFilename || "-"),
 				el("td", { className: "num" }, `${item.sheetName} ${item.rowNumber}`),
-				el("td", {}, STATUS_LABELS[status] || status)));
-		}
-	}
-
-	/** 조건 후보를 읽을 수 있는 문장으로 바꾼다(서버 ExtractionModels.ConditionKind). */
-	function describeCondition(condition) {
-		const prefix = condition.branch && condition.kind === "RANGE" ? `${condition.branch} 계열 중 ` : "";
-		switch (condition.kind) {
-			case "RANGE": {
-				const parts = [];
-				if (condition.lower) {
-					parts.push(`${condition.lower} ${condition.lowerInclusive ? "이상" : "초과"}`);
-				}
-				if (condition.upper) {
-					parts.push(`${condition.upper} ${condition.upperInclusive ? "이하" : "미만"}`);
-				}
-				return prefix + parts.join(" ");
-			}
-			case "EXACT":
-				return `정확히 ${condition.exact}`;
-			case "BRANCH_ALL":
-				return `${condition.branch} 계열 전체`;
-			default:
-				return "자동 조건 없음(원문 확인)";
+				el("td", {}, STATUS_LABELS[status] || status),
+				el("td", {}, link)));
 		}
 	}
 
@@ -542,7 +549,7 @@ if (page) {
 				message = "다른 사용자가 먼저 이 공지를 바꿨습니다. 최신 내용을 다시 불러왔습니다.";
 				loadDetail(receiptId);
 			} else if (error.code === "STATE_CONFLICT") {
-				message = "현재 상태에서는 추출할 수 없습니다(초안이 아니거나 적재되지 않은 행). 최신 상태를 다시 불러왔습니다.";
+				message = "현재 상태에서는 다시 추출할 수 없습니다(초안이 아니거나, 재수신으로 연결된 행이거나, 적재되지 않은 행). 최신 상태를 다시 불러왔습니다.";
 				loadDetail(receiptId);
 			}
 			showAlert(message, error.traceId);
@@ -608,6 +615,9 @@ if (page) {
 			item.tabIndex = selected ? 0 : -1;
 			document.getElementById(item.getAttribute("aria-controls")).hidden = !selected;
 		}
+		if (tab.id === "tab-compare") {
+			editor.refreshCompare();
+		}
 	}
 
 	for (const tab of tabs) {
@@ -661,6 +671,11 @@ if (page) {
 		}
 	});
 	document.getElementById("same-table").addEventListener("click", (event) => {
+		const link = event.target.closest("button[data-link]");
+		if (link) {
+			withBusyButton(link, () => editor.linkTo(link.getAttribute("data-link")));
+			return;
+		}
 		const target = event.target.closest("button[data-receipt]");
 		if (target) {
 			selectReceipt(target.getAttribute("data-receipt"), { moved: true });

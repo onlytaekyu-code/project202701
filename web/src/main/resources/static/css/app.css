@@ -21,7 +21,9 @@
 	--color-danger: #c62828;
 	--color-info: #175cd3;
 	--color-warning-bg: #fff4e5;
-	--color-danger-bg: #fdecea;
+	--color-danger-bg: #fdecea;
+	--color-danger-bg-hover: #fbd8d4;
+	--color-danger-border: #eeb4ad;
 	--color-info-bg: #eaf1fd;
 	--color-focus: #175cd3;
 
@@ -174,6 +176,12 @@ a:hover {
 	padding: var(--space-2) var(--space-1);
 	background: var(--color-surface);
 	border-right: 1px solid var(--color-border);
+	/* 본문을 내려도 메뉴는 머리글 아래에 고정한다. 메뉴가 화면보다 길면 메뉴만 스크롤한다. */
+	position: sticky;
+	top: var(--header-height);
+	align-self: flex-start;
+	height: calc(100vh - var(--header-height));
+	overflow-y: auto;
 }
 
 .app-nav__group {
@@ -511,9 +519,17 @@ a.app-nav__link:hover {
 	color: var(--color-ink);
 }
 
+/* 반려·사용 중지·효력 종료 등 되돌리기 어려운 작업. 진한 빨강 대신 옅은 붉은 바탕으로 덜 자극적으로 보인다. */
 .button--danger {
-	background: var(--color-danger);
-	color: #ffffff;
+	background: var(--color-danger-bg);
+	border-color: var(--color-danger-border);
+	color: var(--color-danger);
+}
+
+.button--danger:hover {
+	background: var(--color-danger-bg-hover);
+	border-color: var(--color-danger);
+	color: var(--color-danger);
 }
 
 .button--small {
@@ -1054,9 +1070,33 @@ a.app-nav__link:hover {
 
 .review-layout__detail {
 	position: sticky;
-	top: var(--space-2);
-	max-height: calc(100vh - 120px);
+	/* 고정된 머리글 아래에 붙인다 */
+	top: calc(var(--header-height) + var(--space-2));
+	/* --fit-max-height: 화면에서 상세 칸이 시작하는 위치부터 화면 아래까지(fitToViewport). 하단 버튼 줄이 늘 보이게 한다. */
+	max-height: var(--fit-max-height, calc(100vh - var(--header-height) - 2 * var(--space-2)));
 	overflow: auto;
+}
+
+/* 목록을 화면 너비로 보여 주고, 행을 고르면 상세가 목록 자리를 채운다(취약점 목록).
+   [상세 닫기]로 목록으로 돌아간다. */
+.review-layout--expand {
+	grid-template-columns: minmax(0, 1fr);
+}
+
+.review-layout--expand .review-layout__detail {
+	position: static;
+	max-height: none;
+	overflow: visible;
+}
+
+.is-detail-open .hide-in-detail {
+	display: none;
+}
+
+.detail-close {
+	display: flex;
+	justify-content: flex-end;
+	margin-bottom: var(--space-1);
 }
 
 /* 표 안 글자 버튼(행 선택). 밑줄로 눌러 볼 수 있음을 알린다. */
@@ -1137,4 +1177,214 @@ a.app-nav__link:hover {
 
 .condition + .condition {
 	margin-top: 4px;
+}
+
+/* ---------------------------------------------------------------- sub01 DEV-02 편집·설정(D-052) */
+
+/* 넓은 대화상자(표준 제품 등록·수정과 변경 이력). */
+.dialog--wide {
+	width: min(880px, calc(100vw - 48px));
+}
+
+/* 편집본 영향 제품 행. 행마다 테두리 상자로 나눈다. */
+.draft-product {
+	margin: 0 0 var(--space-2);
+	padding: var(--space-2);
+	border: 1px solid var(--color-border);
+	border-radius: var(--radius);
+	background: var(--color-surface);
+}
+
+.draft-product__legend {
+	padding: 0 4px;
+	font-weight: 700;
+}
+
+.draft-product__tools {
+	justify-content: flex-end;
+	margin-top: 0;
+}
+
+.draft-cves {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-1) var(--space-2);
+	margin: var(--space-1) 0;
+	padding: 0;
+	border: 0;
+}
+
+.draft-cves legend {
+	margin-bottom: 4px;
+}
+
+.draft-conditions {
+	margin-top: var(--space-1);
+}
+
+.draft-table td {
+	vertical-align: top;
+}
+
+.input--small {
+	width: 9em;
+	min-width: 0;
+}
+
+/* 오류가 있는 묶음(적용 CVE, 조건 표, 표준 제품 선택)은 왼쪽 막대로 표시한다. */
+.draft-cves[aria-invalid="true"],
+.draft-conditions[aria-invalid="true"],
+.picker__current[aria-invalid="true"],
+td[aria-invalid="true"],
+span[aria-invalid="true"] {
+	padding-left: 6px;
+	border-left: 3px solid var(--color-danger);
+}
+
+/* 표준 제품 선택기: 현재 연결, 검색, 결과 목록. */
+.picker {
+	margin-bottom: var(--space-1);
+}
+
+.picker__current {
+	margin: 0 0 4px;
+}
+
+.picker__search {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-1);
+	align-items: center;
+}
+
+.picker__search .input {
+	width: 20em;
+	max-width: 100%;
+}
+
+.picker__results {
+	margin: 4px 0 0;
+	padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
+	max-height: 200px;
+	overflow: auto;
+	border: 1px solid var(--color-border);
+	border-radius: var(--radius);
+	background: var(--color-surface);
+}
+
+/* 비교 탭: 바뀐 칸과 빠진 칸. 색만으로 구분하지 않도록 왼쪽 막대 모양을 다르게 한다. */
+.table .diff-changed {
+	border-left: 3px solid var(--color-info);
+	background: var(--color-info-bg);
+}
+
+.table .diff-removed {
+	border-left: 3px dashed var(--color-warning);
+	background: var(--color-warning-bg);
+}
+
+/* 추출 검토 상세(스크롤 영역) 안에서 탭 줄은 위에, 편집 탭 버튼 줄은 아래에 고정한다.
+   그림자를 바탕색으로 줘서 카드 안쪽 여백으로 지나가는 내용이 비치지 않게 한다. */
+.tabs--sticky {
+	position: sticky;
+	top: 0;
+	z-index: 5;
+	background: var(--color-surface);
+	box-shadow: 0 calc(-1 * var(--space-2)) 0 var(--color-surface);
+}
+
+.sticky-actions {
+	position: sticky;
+	bottom: 0;
+	z-index: 5;
+	margin-top: var(--space-2);
+	padding: var(--space-1) 0;
+	background: var(--color-surface);
+	border-top: 1px solid var(--color-border);
+	box-shadow: 0 var(--space-2) 0 var(--color-surface);
+}
+
+.sticky-actions:empty {
+	display: none;
+}
+
+/* ---- sub01 대상(SCR-07 회사·팀·시스템, SCR-08 자산·제품, DEV-03) ---- */
+
+/* 왼쪽 조직 트리(좁게), 오른쪽 목록·상세. 1280px 미만에서는 위아래로 놓는다. */
+.org-layout {
+	display: grid;
+	grid-template-columns: minmax(220px, 1fr) minmax(0, 3fr);
+	gap: var(--space-2);
+	align-items: start;
+}
+
+@media (max-width: 1279px) {
+	.org-layout {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+
+.org-layout__main > * + * {
+	margin-top: var(--space-2);
+}
+
+.org-tree,
+.org-tree ul {
+	margin: 0;
+	padding-left: var(--space-2);
+	list-style: none;
+}
+
+.org-tree {
+	padding-left: 0;
+}
+
+.org-tree li {
+	margin: 2px 0;
+}
+
+.org-tree button {
+	padding: 2px 4px;
+	border: 0;
+	border-radius: 4px;
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+
+.org-tree button:hover {
+	color: var(--color-primary);
+}
+
+/* 선택한 항목은 굵기와 밑줄로도 구분한다(색만으로 구분하지 않음). */
+.org-tree button[aria-current="true"] {
+	font-weight: 700;
+	text-decoration: underline;
+	color: var(--color-primary);
+}
+
+.org-tree__all {
+	margin: var(--space-1) 0;
+}
+
+.org-tree__meta {
+	margin-left: 4px;
+	color: var(--color-muted);
+	font-size: 12px;
+}
+
+.section-title {
+	margin: var(--space-2) 0 var(--space-1);
+	font-size: 15px;
+	font-weight: 600;
+}
+
+.nowrap {
+	white-space: nowrap;
+}
+
+.cell-stack > * + * {
+	margin-top: 2px;
 }

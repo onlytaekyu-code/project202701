@@ -3,7 +3,7 @@
 <!--
   import_mapping(V004). 모든 값은 #{...} 바인딩으로 전달한다(CLAUDE.md §8.1).
   웹 계정 권한: SELECT, INSERT(kind, header_fingerprint, version, header_texts, field_map, active, created_by, updated_by),
-  UPDATE(active, updated_at, updated_by). INSERT ... RETURNING id는 SELECT 권한으로 가능하다.
+  UPDATE(active, updated_at, updated_by, template_name). INSERT ... RETURNING id는 SELECT 권한으로 가능하다.
 -->
 <mapper namespace="com.security.persistence.advisory.ImportMappingMapper">
 
@@ -41,6 +41,74 @@
 		INSERT INTO app.import_mapping (kind, header_fingerprint, version, header_texts, field_map, active, created_by, updated_by)
 		VALUES (#{kind}, #{headerFingerprint}, #{version}, #{headerTexts}, #{fieldMap}, true, #{actorId}, #{actorId})
 		RETURNING id
+	</select>
+
+	<!-- ============================================================ 설정 화면 헤더 매핑 탭(D-052-8) -->
+
+	<select id="countTemplates" resultType="long" flushCache="true" useCache="false">
+		SELECT count(DISTINCT header_fingerprint) FROM app.import_mapping WHERE kind = #{kind}
+	</select>
+
+	<select id="selectTemplates" resultType="com.security.persistence.advisory.MappingRows$TemplateRow" flushCache="true" useCache="false">
+		SELECT m.header_fingerprint, m.id, m.version, m.template_name, m.active, m.header_texts::text AS header_texts,
+		       m.field_map::text AS field_map, g.version_count, g.last_updated_at, u.login_id AS updated_by_login,
+		       (SELECT count(*) FROM app.upload_batch b WHERE b.header_fingerprint = m.header_fingerprint) AS upload_count
+		FROM (
+			SELECT header_fingerprint, count(*) AS version_count, max(updated_at) AS last_updated_at
+			FROM app.import_mapping
+			WHERE kind = #{kind}
+			GROUP BY header_fingerprint
+		) g
+		JOIN LATERAL (
+			SELECT x.*
+			FROM app.import_mapping x
+			WHERE x.kind = #{kind} AND x.header_fingerprint = g.header_fingerprint
+			ORDER BY x.active DESC, x.version DESC
+			LIMIT 1
+		) m ON true
+		JOIN app.users u ON u.id = m.updated_by
+		ORDER BY g.last_updated_at DESC, m.header_fingerprint
+		LIMIT #{limit} OFFSET #{offset}
+	</select>
+
+	<select id="selectVersions" resultType="com.security.persistence.advisory.MappingRows$VersionRow" flushCache="true" useCache="false">
+		SELECT m.id, m.header_fingerprint, m.version, m.template_name, m.active, m.header_texts::text AS header_texts,
+		       m.field_map::text AS field_map, m.created_at, cu.login_id AS created_by_login, m.updated_at,
+		       uu.login_id AS updated_by_login,
+		       (SELECT count(*) FROM app.upload_batch b WHERE b.import_mapping_id = m.id) AS upload_count
+		FROM app.import_mapping m
+		JOIN app.users cu ON cu.id = m.created_by
+		JOIN app.users uu ON uu.id = m.updated_by
+		WHERE m.kind = #{kind}
+		  AND m.header_fingerprint = #{headerFingerprint}
+		ORDER BY m.version DESC
+		LIMIT 200
+	</select>
+
+	<update id="rename">
+		UPDATE app.import_mapping
+		SET template_name = #{templateName,jdbcType=VARCHAR},
+		    updated_at = now(),
+		    updated_by = #{actorId}
+		WHERE id = #{id}
+	</update>
+
+	<update id="activate">
+		UPDATE app.import_mapping
+		SET active = true,
+		    updated_at = now(),
+		    updated_by = #{actorId}
+		WHERE id = #{id}
+		  AND NOT active
+	</update>
+
+	<select id="selectRulesVersions" resultType="com.security.persistence.advisory.MappingRows$RulesVersionRow" flushCache="true" useCache="false">
+		SELECT rules_version, count(*) AS revision_count, min(extracted_at) AS first_extracted_at,
+		       max(extracted_at) AS last_extracted_at
+		FROM app.advisory_revision
+		GROUP BY rules_version
+		ORDER BY max(extracted_at) DESC
+		LIMIT 100
 	</select>
 
 </mapper>

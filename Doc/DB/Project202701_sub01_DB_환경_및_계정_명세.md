@@ -168,6 +168,7 @@ java -jar target\project202701-db-migration-0.0.1-SNAPSHOT.jar
 - 이전 계획 migration(`db/migration-legacy`, V001~V011)은 Flyway 위치에 없어 적용되지 않는다.
 - Eclipse에서 실행할 때는 Project > Clean 후 `db-migration/target/classes/db/migration`에 V001~V005만 있는지 확인한다. 이전 빌드 출력이 남아 있으면 이전 계획 파일이 함께 적용된다.
 - 이전 계획 DB가 정리되지 않은 채 실행하면 Flyway 검증(`validate-on-migrate`)이 V001 checksum 불일치로 중단한다. 이 경우 4.1-3을 먼저 수행한다.
+- 현행 migration은 V001~V013이다. 위 V005까지 적용된 뒤 `V006`~`V010`(표준 제품·편집·승인·정정·양식 이름·등록 요청 정보, DEV-02), `V011`~`V013`(조직·시스템, 자산·설치 제품, 공통코드 관리, DEV-03)이 이어서 적용된다. 빌드 출력 확인도 V001~V013 기준으로 한다.
 - `app` 스키마가 없으면 실패한다(`spring.flyway.create-schemas=false`). 4절을 먼저 수행한다.
 - Eclipse Run Configuration을 "Shared file"로 저장하지 않는다(환경변수를 넣었으면 비밀번호가 저장소에 들어감).
 
@@ -178,7 +179,7 @@ java -jar target\project202701-db-migration-0.0.1-SNAPSHOT.jar
 | `system` | system | ADMIN |
 | `admin` | admin | ADMIN |
 
-1. migration V001~V002가 적용된 뒤, pgAdmin 등에서 `project202701` DB에 관리자 계정 또는 `p27_migration`으로 접속한다.
+1. 5절 migration이 끝난 뒤(현행 V001~V013 모두 적용. 스크립트는 V001의 테이블만 쓰므로 V003 이후 migration과 순서 관계 없음), pgAdmin 등에서 `project202701` DB에 관리자 계정 또는 `p27_migration`으로 접속한다.
 2. `Doc/DB/sql/01_admin_user.sql`의 비밀번호 자리에 각 계정의 비밀번호를 적고 실행한다(각 72바이트 이하).
 3. 파일 끝 확인 조회에서 2건, `enabled = true`, `role_code = ADMIN`, `hash_prefix = $2a$12$`인지 확인한다.
 
@@ -251,6 +252,7 @@ DROP ROLE IF EXISTS p27_collector;
 | `Doc/DB/sql/V001__*.sql` ~ `V005__*.sql` | migration 문서용 사본(원본 + 머리말 4줄). **직접 실행 금지** |
 | `db-migration/src/main/resources/db/migration/` | Flyway migration. 현재 V001~V005 |
 | `db-migration/src/main/resources/db/migration-legacy/` | 이전 계획 migration V001~V011 보관(적용하지 않음) |
+| `Doc/DB/sql/V006__*.sql` ~ `V013__*.sql`, `db/migration`의 V006~V013 | V006~V010은 DEV-02(D-060·D-062), V011~V013은 DEV-03(D-063·D-064). 사본은 원본과 같다. **직접 실행 금지** |
 | `Doc/CheckList/Project202701_sub01_DEV-00_개발자검증목록.md` | DEV-00 개발자 검증 목록 |
 
 ## 12. 변경 이력
@@ -261,6 +263,11 @@ DROP ROLE IF EXISTS p27_collector;
 | 2026-12-02 | 계정을 새로 만드는 방식으로 변경(D-037) |
 | 2026-12-03 | 공용 개발 DB 대신 개발자별 로컬 PostgreSQL 18 사용(D-053). 1.1절 추가, 접속 주소를 `localhost:<포트>`로 변경, db-dev용 `P27_DB_DEV_URL` 추가 |
 | 2026-12-03 | PostgreSQL 13 이상 호환으로 변경(D-054): 기본 키 함수 `gen_uuid_v7()`, 1.1절 PG 18 설치 안내 삭제, 1.2절 재구성 절차 추가 |
+| 2026-12-03 | 11절 파일 목록을 V001~V009로 갱신(DEV-02 migration V006~V009 추가, D-060) |
+| 2026-12-03 | 5절 기대 결과·Eclipse 확인 파일을 V001~V009로 갱신 |
+| 2026-12-03 | 6절·`01_admin_user.sql` 실행 시점 문구를 "migration 적용 후(최신까지)"로 명확히 함 |
+| 2026-12-03 | V010(등록 요청 표준 제품 정보, D-062) 추가에 맞춰 5절 기대 결과·Eclipse 확인 파일, 6절 실행 시점, 11절 파일 목록을 V001~V010으로 갱신 |
+| 2026-12-04 | V011~V013(DEV-03 조직·시스템, 자산·설치 제품, 공통코드 관리, D-063·D-064) 추가에 맞춰 5절 기대 결과·Eclipse 확인 파일, 6절 실행 시점, 11절 파일 목록을 V001~V013으로 갱신 |
 | 2026-12-02 | 사용자 지시로 이전 계획 DB 없이 새로 구성하는 기준으로 변경(D-038): DB `project202701`, 계정 `p27_migration`·`p27_web`, migration은 기본 위치 `db/migration`. 프로필 `vuln`과 대상 DB 확인 장치 제거 |
 | 2026-12-02 | 개발자 검증 통과(VERIFIED) |
 | 2026-12-02 | V003 업로드 기록(`upload_batch`) 추가(sub01 DEV-01-01). 공지 업로드 전 시스템 설정에서 파일 저장 위치 지정 필요 |

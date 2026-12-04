@@ -1127,6 +1127,185 @@
 
 ---
 
+## D-060 sub01 DEV-02-02~DEV-02-04-02 구현 방침 (편집·승인·정정·효력 종료·표준 제품·설정 화면)
+
+- 날짜: 2026-12-03
+- 상태: 구현 기록 (IMPLEMENTED, 개발자 검증 대기). D-047·D-049·D-050·D-052 범위 안의 AI 설계 선택
+- 번호 변경(2026-12-04 사용자 결정 "새로 개발한 것은 main 뒤에 붙인다"): sm 브랜치에서 D-055로 기록했으나 main의 D-055(DB 접속 설정)~D-059와 겹쳐 D-060으로 바꿨다. 같은 이유로 sm의 D-056~D-059는 D-061~D-064가 되었다. 코드 주석·검증 목록·데이터 사전·V011~V013도 함께 바꿨다. 이미 적용된 V010의 주석과 테이블 설명(`COMMENT ON TABLE product_request`, DB에 저장됨)에 남은 `D-057`은 D-062를 가리킨다(적용된 migration은 수정하지 않는다, CLAUDE.md §8.2). 검증 목록 `Project202701_sub01_DEV-02_개발자검증목록.md`의 VERIFIED 결과 기록은 번호만 바꿨다.
+- 번호 변경(2026-12-03 사용자 지시): 처음 D-053으로 기록했으나 main의 D-053(개발자별 로컬 DB)·D-054(PostgreSQL 13 이상 호환)와 겹쳐 D-060로 바꿨다. 검증 목록·데이터 사전도 함께 바꿨다.
+- 관련: sub01 DEV-02, SCR-04·SCR-05·SCR-17, §4.1~§4.4·§6.1·§6.3, TC-04~06·TC-12, D-047, D-049, D-050, D-052, D-054
+- 내용:
+  1. DB(V006~V009, 새 migration만 추가하고 V001~V005는 바꾸지 않음). D-054에 따라 PostgreSQL 13 이상에서 동작하게 쓰고, 기본 키 기본값은 `gen_uuid_v7()`(V001 정의)이다. 18 전용 `uuidv7()`은 쓰지 않는다. 함수 EXECUTE 권한은 main의 V002가 `p27_web`에 준다. 그 밖에 쓴 기능(`string_agg ... ORDER BY`, `COLLATE "C"`, `ON CONFLICT`, 부분 유일 인덱스, `FOR UPDATE OF`, `jsonb_typeof`, `pg_column_size`)은 13 이전부터 있다:
+     - V006: `product_category`(8개 코드), `product_master`(고유 키 정규화 제조사+제품, 버전 비교 방식 `NUMERIC_DOTTED`·`VENDOR_DEFINED`·`UNSUPPORTED`, 숫자 점일 때만 생략 자리 `ZERO_FILL`·`AS_WRITTEN`), `product_master_history`(append-only 트리거), `product_alias`.
+     - V007: `advisory_revision`에 편집·검토·결정·재수신 연결 컬럼, `advisory_draft`(편집본 jsonb 1MB 이하), `product_request`, `vulnerability`(CVE 또는 내부 ID), `vulnerability_internal_seq`, `advisory.internal_vulnerability_id`, `advisory_vulnerability`, `affected_product`(조건 서명·재검토 표시), `affected_product_vulnerability`, `affected_version_rule`.
+     - V008: 정정판(`based_on_revision_id`, 정정판은 `receipt_id` NULL, 판 근거 CHECK), 공지당 열린 판 1개·승인판 1개 부분 유일 인덱스, `affected_product` 효력 종료 컬럼.
+     - V009: `import_mapping.template_name`.
+     - 웹 계정 권한은 컬럼 단위로 필요한 것만 준다. 문법은 소스 검토만 했고 DB 적용은 개발자.
+  2. 편집본(SCR-04 편집 탭): 1판·DRAFT·재수신 연결 안 된 판만 처음 열 때 자동 후보를 복사해 만든다(멱등). 원문 줄에 CVE가 있으면 그 CVE, 없으면 공지의 모든 CVE를 적용 CVE로 채운다(D-049-2). 표준 제품은 정규화 이름·별칭으로 사용 중 제품이 정확히 하나일 때만 미리 연결한다. 저장은 `row_version` 확인 후 편집본 갱신(DRAFT만). 다시 추출은 1판 DRAFT만 허용하고, 편집본이 있으면 `candidate_changed`를 표시해 검토 요청을 막는다(편집본 저장 시 해제).
+  3. 상태 전이: DRAFT → [검토 요청, 작업자] → REVIEW_REQUIRED → [승인 또는 반려, 관리자] → APPROVED 또는 DRAFT. 보류는 DRAFT·REVIEW_REQUIRED에서(사유 필수), 보류 해제는 DEFERRED → DRAFT. 승인 조건 검사는 검토 요청과 승인 때 같은 함수(`DraftRules.approvalErrors`)를 쓴다. 검사 항목은 다음과 같다.
+     - 근거·검토 의견, 원문 출처 없을 때 출처 입력, 수신 행이 미완성(CANDIDATE)이면 불가.
+     - 행마다 사용 중 표준 제품, 근거 줄 또는 문구, 적용 CVE(제외 CVE 불가), 조건 또는 설정 확인 필요.
+     - 원문만 조건 불가, 계열 추정·확인 필요 표시는 [확인] 필요.
+     - 숫자 점 제품은 값 형식·하한 ≤ 상한·계열 안 값 검사.
+     - 조건 종류에 맞지 않는 값 불가(DB CHECK와 같음).
+     - 제품 행 없는 공지도 승인 가능(D-052-5).
+     오류는 400 `VALIDATION_FAILED`와 필드 경로(`products[0].conditions[1].upper` 등).
+  4. 승인(관리자): 승인은 advisory lock `advisory-approve` 하나로 직렬화한다(상충 판단과 내부 ID 순번이 다른 승인과 겹치지 않게). 순서는 다음과 같다.
+     1. 승인 조건 검사.
+     2. 상충 계산.
+     3. 정정판이면 이전 승인판을 SUPERSEDED로 바꿈.
+     4. APPROVED 전이.
+     5. 규칙 저장: CVE 취약점을 upsert하고, CVE 없이 제품 행이 있으면 내부 ID를 쓴다. 내부 ID는 공지에 이미 있으면 재사용하고, 없으면 KST 연도별 순번 `P27-YYYY-NNNN`, 한 해 9999개를 넘으면 승인을 거부(DB CHECK와 서비스 검사). 그다음 제품 행, 행×취약점, 버전 조건을 저장.
+     저장 실패 시 전체 롤백.
+  5. 상충(D-052-3): 행 조건 서명 = 조건 순서와 원문 문구를 뺀 정규화 값(설정 확인 필요 포함). 같은 공지의 같은 CVE·제품 행은 OR이므로 판별로 서명을 정렬·연결해 비교한다. 다른 공지의 승인판(효력 종료 행 제외)과 다르면 상충이다. 승인 때 상충이 있으면 409 `CONFIRMATION_REQUIRED` 후 관리자 확인과 사유(결정 메모)가 있어야 승인된다. 취약점 목록의 상충 표시도 같은 규칙(SQL `string_agg ... ORDER BY ... COLLATE "C"`)이다.
+  6. 재수신 연결(D-052-2): 1판·DRAFT 또는 DEFERRED·이미 연결 안 됨·자신에게 연결된 다른 행이 없음·대상 공지가 같은 공지 후보 목록에 있음·대상이 다른 공지이고 대상 자신도 연결 행이 아님일 때만 연결한다. 연결 행은 편집·승인·다시 추출하지 않고 목록 상태 필터 `LINKED`("재수신")로 보이며 다른 상태 필터에서는 빠진다. 연결해도 판 상태는 바꾸지 않으며, [연결 취소]는 연결 정보만 지운다.
+  7. 정정(SCR-05 [수정 후보 생성], 작업자): 승인판의 `row_version`을 확인하고 열린 판이 없을 때 다음 판 번호로 DRAFT 판을 만든다. 이때 편집본은 승인판 편집본에서 효력 종료한 제품 행을 빼고 복사하고, 검토 의견은 비운다. 정정판은 원문이 공지의 처음 수신 행이므로 목록·상세는 공지의 최신 판을 보이고, 자동 후보는 1판 것을 보인다. 화면 상태 이름은 SUPERSEDED를 "이전 승인판"으로 표시한다.
+  8. 효력 종료(D-052-4): 관리자, 사유 필수, APPROVED 판의 효력 종료 안 된 행만. 삭제하지 않는다.
+  9. 표준 제품(D-050): 등록·수정은 정규화 이름 advisory lock과 유일 제약으로 중복을 막는다(409 `DUPLICATE_RESOURCE`). 버전 규칙(비교 방식·생략 자리)을 바꾸면 효력 있는 승인 규칙 수와 새 형식에 맞지 않는 규칙 수를 미리 보인다. 영향이 있으면 사유가 필수이고, 맞지 않는 규칙은 `rereview_required`로 표시하며 이력은 `SCHEME_CHANGE`다. 사용 중지해도 기존 승인 규칙은 그대로다.
+     - 별칭: 같은 제품에 같은 별칭이 있으면 409이고, 다른 사용 중 제품과 이름이 겹치면 409 `CONFIRMATION_REQUIRED` 후 확인해서 등록한다.
+     - 등록 요청: 같은 판·같은 이름의 대기 요청이 있으면 기존 요청을 돌려준다. 등록 완료는 사용 중 제품 연결과 선택적 별칭 추가, 반려는 사유 필수다.
+  10. 헤더 매핑 탭(D-052-8): 양식 목록(지문별 대표 버전), 버전 목록, 이름(100자, 제어문자 불가, 빈 값은 지움), 사용 중지, 이전 버전 다시 사용(현재 사용 중 버전을 먼저 끔). 지문별 advisory lock을 쓰고 감사는 `IMPORT_MAPPING_UPDATE`다. 추출 규칙 버전 탭은 판의 `rules_version`별 집계만 읽는다.
+  11. 영속 행 클래스: 새 Mapper 결과 행(`DraftRows`, `ProductRows`, `VulnerabilityRows`, `MappingRows`)은 공개 필드 정적 중첩 클래스로 두고 MyBatis 필드 주입을 쓴다(기존 getter/setter 행 클래스와 다름, 읽기 전용 전달 객체라 단순화). jsonb는 `::text`로 읽는다. 모든 SQL 값은 `#{}` 바인딩이고 `${}`는 쓰지 않는다. LIKE는 `LikePatterns` + `ESCAPE '\'`다.
+  12. API:
+      - 편집·검토: `GET·POST·PUT /api/v1/advisory-revisions/{id}/draft`, `POST .../{id}/submit|approve|reject|defer|reopen|link|unlink|product-requests`, `POST /api/v1/advisories/{advisoryId}/corrections`.
+      - 취약점: `GET /api/v1/vulnerabilities`(조건 q·reportMonth·source·state ACTIVE/CONFLICT/REREVIEW/ENDED·identifierType), `GET /{id}`, `GET /{id}/revisions`, `POST /api/v1/affected-products/{id}/retire`.
+      - 제품: `GET /api/v1/product-categories`, `GET /api/v1/products?q=`(작업자, 20건), `/api/v1/admin/products`·`product-aliases`·`product-requests`(관리자).
+      - 양식: `/api/v1/admin/import-mappings`, `/api/v1/admin/extraction-rules-versions`.
+      - 권한: 조회는 읽기 전용 이상, 편집·검토 요청·보류·연결·정정·등록 요청은 작업자 이상, 승인·반려·효력 종료·설정은 관리자(`/api/v1/admin/**`는 URL 수준에서도 관리자).
+  13. 화면·메뉴:
+      - 추출 검토(`/vuln/advisories/review`): 편집 탭(CVE 추가·제외 사유, 제품 행·조건 표·표준 제품 선택·등록 요청, 상충, 재수신 행, 상태별 버튼)과 비교 탭(편집본 대 자동 후보, 정정판이면 이전 승인판)을 추가했다. 같은 공지 후보 표에 [재수신으로 연결]이 생기고, 저장 안 한 편집이 있으면 이동 전에 확인한다.
+      - 취약점 목록(`/vuln/vulnerabilities`, 메뉴 "공지 > 취약점 목록"): 목록, 규칙·출처·판 이력, 효력 종료, 수정 후보 생성. 목록 열은 SCR-05 와이어프레임대로 취약점 ID·제품·영향 범위 요약·해결 버전·출처 수·상태다. 영향 범위 요약은 화면에 보이는 취약점(최대 100개)의 효력 있는 승인 조건을 한 번 더 조회해(제품·조건이 같은 것은 하나, 최대 3개와 전체 수) 상세와 같은 문구로 보인다(main 병합 후 설계 대조로 추가, 2026-12-03).
+      - 취약점 설정(`/vuln/settings`, 메뉴 "관리 > 취약점 설정", 관리자): 표준 제품·제품 별칭·등록 요청(대기 건수)·헤더 매핑·추출 규칙 버전 탭.
+      - 서버 값은 모두 `textContent`로 넣고 인라인 style은 쓰지 않는다(CSP).
+  14. 감사: `ADVISORY_DRAFT_CREATE`, `ADVISORY_DRAFT_SAVE`, `ADVISORY_SUBMIT`, `ADVISORY_APPROVE`, `ADVISORY_REJECT`, `ADVISORY_DEFER`, `ADVISORY_REOPEN`, `ADVISORY_LINK`, `ADVISORY_UNLINK`, `ADVISORY_CORRECTION_CREATE`, `VULN_RULE_RETIRE`, `PRODUCT_STATUS_CHANGE`, `PRODUCT_ALIAS_STATUS_CHANGE`, `PRODUCT_REQUEST_CREATE`, `PRODUCT_REQUEST_RESOLVE`, `IMPORT_MAPPING_UPDATE`. 대상 `ADVISORY`, `AFFECTED_PRODUCT`, `PRODUCT_REQUEST`, `IMPORT_MAPPING`. detail에는 ID·건수·상태만 넣고 공지 문구는 넣지 않는다.
+  15. 단위 테스트(AI 작성·실행, 가상 데이터): `DraftRulesTest` 18, `ProductRulesTest` 8, `NumericVersionsTest` 4, `ProductNamesTest` 3, `PageRulesTest` 4, `VulnerabilityServiceRulesTest` 6, `InternalIdentifierTest` 1(새 44개).
+- 영향 범위:
+  - migration·공통: V006~V009, common(`AuditAction`·`AuditObjectType`, `code.vuln` enum 3개).
+  - persistence: Mapper 4개(신규 3, `ImportMappingMapper` 확장), `AdvisoryExtractionMapper.xml`(최신 판·재수신 기준).
+  - web: `product`·`vulnerability`·`support` 패키지, advisory 편집·승인 서비스와 API, 화면 컨트롤러 2개, `NavItem`.
+  - 화면: JSP 3개(review 수정, 신규 2), JS 3개 신규·1개 수정, `app.css`.
+  - 문서: DB 데이터 사전, `Doc/DB/sql` 사본.
+- 검증: 단위 테스트 AI 실행 `mvn -o -pl web -am test` 166개 통과(실패 0, 건너뜀 0, main 병합 후 2026-12-03). Mapper XML 구문, 인터페이스-XML id 대응, `${}` 미사용, resultType 클래스 존재는 AI가 정적으로 확인했다. 앱 기동·DB 적용·화면 동작은 NOT_RUN(개발자 수행 예정): `Doc/CheckList/Project202701_sub01_DEV-02_개발자검증목록.md`. 별도 취약점 점검 DEFERRED
+- 롤백: 코드 되돌림. V006~V009 적용 후에는 새 migration으로 되돌린다(승인 규칙·감사 연결 데이터는 삭제하지 않음)
+- 결정자: Claude Code(세부 구현)
+
+---
+
+## D-061 관리자 요청 목록 화면(검토 요청·등록 요청)과 추출 검토 화면 보완
+
+- 날짜: 2026-12-03
+- 상태: 구현 기록 (IMPLEMENTED, 개발자 검증 대기). 사용자 지시에 따른 화면·메뉴 변경
+- 사용자 지시(2026-12-03):
+  - "공지추출검토 오른쪽 탭(원문·추출 결과·편집…)과 하단 버튼은 아래로 내려도 보이게 고정, 비교 탭에 제조사/제품명 변경 표시, 편집 탭에 출처 자동 기입"
+  - "관리 아래에 요청 목록을 따로 만들어 등록 요청과 검토 요청을 두고, 모든 관리자 승인은 여기서 관리"
+- 관련: sub01 SCR-04·SCR-05·SCR-17, D-049, D-052, D-060(13항 화면·메뉴 중 설정 화면의 등록 요청 탭을 이 결정으로 옮김)
+- 내용:
+  1. 추출 검토 화면(SCR-04):
+     - 오른쪽 탭 머리줄은 스크롤해도 위에 고정(`tabs--sticky`), 편집 탭 하단 버튼 줄은 아래에 고정(`sticky-actions`).
+     - 비교 탭: 편집본에서 제조사·제품 원문 이름을 바꾸면 "후보: … / 편집본: …"으로 바뀐 표시를 하고, 정정판의 이전 승인판 비교에도 "원문 이름: A → B"를 보인다. 비교 탭을 열 때마다 현재 편집 내용으로 다시 그린다.
+     - 편집 탭 출처: 원문 출처(200자 이하)를 입력란에 미리 채운다. 서버는 입력값이 비었거나 원문 출처와 같으면 따로 저장하지 않는다(`DraftRules.sourceOverride`). 원문 출처가 그대로 효력을 갖는다.
+  2. 관리 > 요청 목록(`/vuln/requests`, 메뉴 "관리" 묶음 첫 항목, 관리자만):
+     - [검토 요청] 탭: 검토 요청(REVIEW_REQUIRED) 상태이고 재수신으로 연결되지 않은 판을 먼저 요청한 순서로 보인다. 열은 요청 시각·요청자, 기준월, 제목, 판(정정 여부), CVE 수(제외 뺌), 제품 행 수, 이 판의 처리 대기 등록 요청 수.
+     - 행을 고르면 오른쪽에 편집본(CVE, 영향 제품·조건·해결 버전·근거, 상충)을 읽기 전용으로 보이고 [승인](상충 있으면 확인·사유 필수)·[반려](사유 필수)를 한다. 표준 제품 미연결 행이 있으면 승인 불가 안내를 보인다. 추출 검토 화면으로 가는 링크를 둔다.
+     - [등록 요청] 탭: 취약점 설정 화면에 있던 표준 제품 등록 요청 처리(등록 완료·반려)를 그대로 옮겼다. 처리하면 검토 요청 탭의 대기 수도 다시 읽는다.
+     - 주소 `?revision=<판 ID>`이면 그 판을 바로 연다.
+  3. 추출 검토 편집 탭에서 관리자 [승인]·[반려] 버튼과 승인 대화상자를 뺐다. 검토 요청 상태이면 "관리 > 요청 목록에서 승인·반려" 안내를 보이고, 관리자에게는 요청 목록으로 가는 링크를 준다. 작업자의 [검토 요청]·[추가자료 필요]·[다시 열기]는 편집 탭에 그대로 둔다.
+  4. 취약점 설정 화면에서 등록 요청 탭을 뺐다(표준 제품·제품 별칭·헤더 매핑·추출 규칙 버전만). 두 관리자 화면이 같이 쓰는 목록·제품 선택기·한 줄 입력·탭 코드는 `admin-common.js`로 옮겼다.
+  5. API(신규, `/api/v1/admin/**`라 URL 수준에서도 관리자, 서비스에도 `hasRole('ADMIN')`):
+     - `GET /api/v1/admin/review-requests?page&size`(PageRules 20/50/100), `GET /api/v1/admin/review-requests/pending-count`.
+     - 승인·반려는 기존 `POST /api/v1/advisory-revisions/{id}/approve|reject`를 그대로 쓴다(상태·`expectedRowVersion` 검사, 409, 감사 기록 변화 없음).
+  6. 쿼리: `AdvisoryDraftMapper.countReviewRequests`·`selectReviewRequests`(모두 `#{}` 바인딩, LIMIT/OFFSET 바인딩). 편집본 jsonb는 배열일 때만 센다. 새 migration 없음.
+- 영향 범위:
+  - persistence: `DraftRows.ReviewRequestRow`, `AdvisoryDraftMapper`(.java·.xml).
+  - web: `AdvisoryDraftService.reviewRequests·reviewRequestCount`, `DraftViews.ReviewRequestView`·`ReviewState.originSource`, `DraftRules.sourceOverride`, `AdvisoryDraftApiController`, 신규 `AdminRequestPageController`, `NavItem.REQUESTS`.
+  - 화면: 신규 `vuln/requests/requests.jsp`·`vuln-requests.js`·`admin-common.js`, 수정 `review.jsp`·`settings.jsp`·`advisory-draft.js`·`advisory-review.js`·`vuln-settings.js`·`app.css`.
+- 검증: 단위 테스트 AI 실행 `mvn -o -pl web -am test` 169개 통과(실패 0, 건너뜀 0). 새 테스트 `DraftRulesTest.sourceOverrideKeepsOnlyValuesDifferentFromOrigin`, `NavItemTest` 2개. JS는 `node --check` 구문 확인만 했다. 화면·DB 조회·승인 흐름은 NOT_RUN (개발자 수행 예정).
+- 롤백: 코드 되돌림(DB 변경 없음).
+- 결정자: 박소명(화면 구성 지시), Claude Code(세부 구현)
+
+---
+
+## D-062 제품 등록 요청에 표준 제품 정보를 함께 받고, 승인하면 바로 등록
+
+- 날짜: 2026-12-03
+- 상태: 사용자 결정 + 구현 기록 (IMPLEMENTED, 개발자 검증 대기)
+- 사용자 지시(2026-12-03): "등록 요청은 표준 제품을 등록하는 것이고 표준 제품 등록은 관리자 승인을 받기로 했는데, 승인할 때 표준 제품을 연결하는 것이 어색하다. 등록 요청할 때 표준 제품 필수 정보와 메모를 입력하고, 승인하면 바로 등록되게."
+- 관련: sub01 SCR-04·SCR-17, §6.1(product_master), D-047-6(일부 대체), D-050, D-052-7, D-061
+- D-047-6과의 관계: 표준 제품은 여전히 관리자 승인으로만 생기고, 등록 뒤 작업자가 편집 탭에서 표준 제품을 검색해 연결하는 흐름도 그대로다(관리자 승인으로 편집본에 자동 연결하는 안은 구현 후 사용자 지시로 뺐다, 아래 4).
+- 내용:
+  1. 등록 요청(작업자, 추출 검토 편집 탭 [등록 요청]): 원문 제조사·제품명(행 값 그대로)과 함께 등록할 표준 제품의 제조사명·제품명(원문으로 미리 채움)·분류·버전 비교 방식·생략 자리 처리(숫자 점일 때)를 필수로, CPE·PURL을 선택으로, 메모를 적는다. 서버는 표준 제품 등록과 같은 규칙(`ProductRules.errors`)으로 검사하고, 같은 정규화 이름의 표준 제품이 이미 있으면 409(검색해 연결하라는 안내)로 거부한다. 같은 판·같은 원문 이름의 대기 요청이 있으면 그 요청을 돌려준다(기존 멱등 유지).
+  2. 승인(관리자, 관리 > 요청 목록 > 등록 요청 탭 [승인]): 대화상자에 요청 정보가 채워지고 관리자가 고칠 수 있다.
+     - "요청 내용으로 표준 제품 등록"(CREATE): 그 값으로 표준 제품을 등록한다(관리자 등록과 같은 검사·이름 잠금·이력·감사 `PRODUCT_CREATE`). 같은 이름이 있으면 409이고, 관리자가 "이미 있는 표준 제품에 연결"(LINK)로 바꿔 처리한다.
+     - 원문 이름이 표준 제품명과 다르고 [별칭 함께 등록]이 켜져 있으면 원문 이름을 별칭으로 추가한다.
+     - 반려(REJECT)는 사유 필수로 그대로다. API action 값은 `CREATE`·`LINK`·`REJECT`(이전 `REGISTER`는 `LINK`로 바뀜).
+  3. V010 전 요청(제안 정보 없음)은 승인 대화상자에 원문 이름만 채워지고 관리자가 나머지를 입력한다.
+  4. 편집본 자동 연결은 하지 않는다(2026-12-03 사용자 지시 "저 부분은 빼줘"로 구현 후 제거). 승인 응답은 처리한 요청 정보다.
+  5. DB: V010 `product_request`에 `vendor_name`, `product_name`, `category_code`(FK product_category), `version_scheme`, `omitted_component`, `cpe`, `purl` 추가. `ck_product_request_proposal`은 제안 값이 모두 없거나(V010 전 요청) 필수 값을 모두 갖추게 하고(NULL이 섞여 통과하지 않도록 IS NOT NULL 명시) 형식은 V006 `product_master`와 같다. 웹 계정에는 새 컬럼 INSERT 권한만 준다. 적용된 V001~V009는 바꾸지 않았다.
+- 영향 범위:
+  - migration: V010(사본 `Doc/DB/sql`), 데이터 사전 `product_request`, DB 환경 명세 V001~V010.
+  - persistence: `ProductMapper`(insertRequest, requestColumns), `ProductRows.RequestRow`.
+  - web: `ProductService`(createRequest, resolveRequest, insertProduct 공통화), `ProductRules.isEmpty·sameName`, `ProductModels`(RequestView.proposal, ResolveCommand.input), `AdvisoryDraftService.requestProduct`, API 두 곳.
+  - 화면: `review.jsp`·`advisory-draft.js`(등록 요청 대화상자), `requests.jsp`·`vuln-requests.js`(등록할 표준 제품 열, 승인 대화상자).
+- 검증: 단위 테스트 AI 실행 `mvn -o -pl web -am test` 171개 통과(실패 0, 건너뜀 0, 자동 연결 제거 후). 새 테스트 `ProductRulesTest` 2개(sameName, isEmpty). JS는 `node --check`만. V010 적용·화면·승인 흐름은 NOT_RUN (개발자 수행 예정, 검증 목록 A2·A3·C9·G1·G2·G2-1·G2-2).
+- 롤백: 코드 되돌림. V010 적용 후에는 새 migration으로 컬럼·제약을 지운다(요청 데이터는 남김).
+- 결정자: 박소명(요청·승인 방식 지시, 자동 연결 제외), Claude Code(세부 구현)
+
+## D-063 sub01 DEV-03 착수 결정 (조직·시스템·자산·설치 제품·공통코드)
+
+- 날짜: 2026-12-04
+- 상태: 결정 (2026-12-04 사용자 결정 "전부 권장안으로 하자 DEV-03 다 해라")
+- 관련: sub01 DEV-03, SCR-07·SCR-08·SCR-17(공통코드), §2.1·§2.2·§4.3·§5.1·§6.1·§6.3, TC-07·TC-08, D-033, D-047-10, D-050, D-052-8, D-062
+- 결정:
+  1. 진행: DEV-03-01 조직·시스템(SCR-07) → DEV-03-02 자산·설치 제품 수동 입력(SCR-08) → DEV-03-03 공통코드 탭(SCR-17)을 한 번에 구현한다. 개발자 검증 목록은 `Doc/CheckList/Project202701_sub01_DEV-03_개발자검증목록.md` 하나로 만든다.
+  2. 조직 구조: 회사 > 팀 > 시스템 3단 고정(팀 없이 회사 바로 아래 시스템 불가). 이관은 시스템을 다른 팀(다른 회사의 팀 포함)으로 옮기는 것만 허용하며 시스템 ID·코드는 바뀌지 않는다. 팀 자체의 회사 이관은 두지 않는다.
+  3. 삭제: 하위 항목(회사→팀, 팀→시스템, 시스템→자산, 자산→설치 제품)이 없을 때만 관리자가 물리 삭제한다. 있으면 409로 거부하고 상태 변경으로 안내한다. 설치 제품은 삭제하지 않고 상태(폐기)로만 관리한다.
+  4. 시스템 중지·폐기: 소속 자산·설치 제품 수를 보여 주고 확인을 받은 뒤 시스템 상태만 바꾼다(사유 필수). 자산 상태는 자동으로 바꾸지 않는다. 신규 점검 제외는 시스템 상태로 판단하고(DEV-05), 과거 결과는 그대로 조회한다.
+  5. 권한: 회사·팀·시스템·자산·설치 제품 등록·수정·상태 변경은 작업자 이상, 삭제와 공통코드 관리는 관리자, 조회는 조회자·감사자.
+  6. 조직 범위 인가: 이번에는 역할만 검사하고 모든 조직을 조회할 수 있게 한다. 사용자별 회사·팀 범위 제한은 운영 적용 전에 따로 결정한다(미결정 항목 유지).
+  7. OS: 자산 OS는 설치 제품 행(분류 OS)으로 저장해 점검 대상에 포함한다. 자산 목록의 OS 칸은 그 행을 보여 줄 뿐 따로 저장하지 않는다.
+  8. 임시 논리 자산: 자산 유형 `LOGICAL`로 만든다. 논리 자산의 설치 제품은 [실제 자산으로 이동](같은 시스템의 실제 자산)으로 옮기고 이동 내역을 이력에 남긴다.
+  9. 표준 제품 없는 설치 제품: 원문 제조사·제품명으로 저장하고 "미매핑"으로 표시한다(점검에서는 확인 필요). 작업자는 제품 등록 요청(D-062)을 남길 수 있다. 원문 이름이 여러 표준 제품에 맞으면 자동으로 연결하지 않고 "확인 필요"로 둔다.
+  10. 버전: 원본 문자열을 그대로 저장한다. 미확인은 NULL+UNKNOWN이며 0이나 "최신"으로 저장하지 않는다. 표준 제품 버전 비교 방식과 형식이 맞지 않으면 저장은 하고 "비교 불가" 경고만 보인다(점검에서는 확인 필요).
+  11. 설치 제품 상태: 사용·미사용·폐기와 점검 포함(Y/N)을 따로 둔다. 점검 제외는 사유 필수, 미사용은 근거 필수(§4.3 미사용 판정 근거). 확인일은 날짜 또는 "미상" 명시가 필수다.
+  12. 공통코드 탭: 공통코드 테이블로 관리하는 것은 제품 분류(V006 `product_category`)와 자산 유형 두 가지다. 환경(운영/개발/검증/DR)·운영 상태·중요도는 enum 고정. 코드 값은 바꿀 수 없고 라벨·순서만 수정하며 삭제는 없다. 비활성은 사용 중 건수를 보여 주고 허용하며, 기존 데이터는 그대로 두고 신규 선택 목록에서만 뺀다.
+  13. 목록 정렬: DEV-03에서 새로 만드는 목록(시스템, 자산)에 허용 필드 정렬을 적용한다. DEV-01/02 기존 목록은 DEV-09에서 맞춘다.
+- AI 진행 사항(질문 없이 적용):
+  1. migration은 V011(조직·시스템), V012(자산·설치 제품), V013(공통코드 관리)으로 추가한다. 테이블 이름은 §6.1(`company`, `organization_team`, `system_master`, `asset`, `asset_software`, `asset_history`, `asset_software_history`)을 쓰고, 조직 변경 이력은 `organization_history`(append-only)에 남긴다. PK는 `gen_uuid_v7()`.
+  2. 표시 코드 `SYS-000001`, `AST-000001`은 DB 시퀀스로 만든 불변 순번이다. 이름 중복은 부모 범위 안에서 정규화한 이름(NFKC·소문자·공백 정리, 표준 제품과 같은 규칙)으로 검사하고, 공백·기호만 다른 비슷한 이름은 경고만 한다.
+  3. 같은 시스템 안에서 호스트명이 겹치면 409, 다른 시스템에 같은 호스트명이 있으면 경고만 한다. IP는 여러 개(최대 16)를 형식 검사·정규화해 저장하고 식별 키로 쓰지 않는다. 포트는 1~65535(최대 16).
+  4. `instance_key`는 서버가 만든다(표준 제품 또는 원문 제조사·제품명, 설치 경로, 패키지명의 정규화 값 SHA-256). 같은 자산 안에서 겹치면 409(설치 경로·패키지명으로 구분 안내).
+  5. 수동 입력은 `POST /api/v1/inventory/manual` 공통 DTO로 만들어 DEV-04 엑셀 입력이 재사용하게 하고 값의 출처(MANUAL/XLSX/COLLECTOR)를 기록한다.
+  6. 동시 수정은 `row_version`(expectedRowVersion)으로 막고 충돌 시 409. 과거 점검 스냅샷 동결은 DEV-05 `check_run`에서 하고, DEV-03은 ID 불변과 변경 이력까지 맡는다.
+  7. SCR-07 수집기 다운로드 링크, SCR-08 [엑셀 등록]·[JSON 등록]은 DEV-03에서 숨긴다(DEV-04/07에서 추가).
+  8. 메뉴: "대상 > 회사·팀·시스템"(`/vuln/systems`), "대상 > 자산·제품"(`/vuln/inventory`), 취약점 설정에 [공통코드] 탭.
+  9. API 경로: 회사·팀·시스템은 설계서대로 `/api/v1/companies`, `/api/v1/teams`, `/api/v1/systems`. 자산·설치 제품은 보류 계획 컨트롤러(`/api/v1/assets`, `legacy-assets` 프로필)와 겹치지 않게 `/api/v1/inventory/assets`, `/api/v1/inventory/software`, `/api/v1/inventory/manual`을 쓴다(설계서 `POST /assets`, `PATCH /software/{id}/status`에 대응).
+- 영향 범위: migration V011~V013, persistence(inventory 패키지), web(inventory 패키지·API·화면 2개·설정 탭), 메뉴, 경로 인가(감사자 조회), 개발자 검증 목록
+- 검증: `Doc/CheckList/Project202701_sub01_DEV-03_개발자검증목록.md` (구현 기록 D-064)
+- 롤백: 착수 전 결정이므로 결정 기록 갱신
+- 결정자: 박소명
+
+## D-064 sub01 DEV-03 구현 기록 (조직·시스템·자산·설치 제품·공통코드)
+
+- 날짜: 2026-12-04
+- 상태: 구현 기록 (IMPLEMENTED, 개발자 검증 대기)
+- 관련: D-063(결정 전부 적용), sub01 DEV-03, SCR-07·SCR-08·SCR-17, TC-07·TC-08, 검증 목록 `Doc/CheckList/Project202701_sub01_DEV-03_개발자검증목록.md`
+- 구현 내용:
+  1. migration: V011 `company`·`organization_team`·`system_master`(시퀀스 `SYS-000001`)·`organization_history`, V012 `asset_type`(초기 6개, `LOGICAL` 예약)·`asset`(시퀀스 `AST-000001`)·`asset_history`·`asset_software`·`asset_software_history`, V013 `product_category` 예약·잠금 컬럼(`OS` 예약)과 `code_history`. 이력 테이블은 append-only 트리거, 웹 계정은 컬럼 단위 권한(표시 코드·팀의 회사 UPDATE 권한 없음). 적용된 V001~V010은 바꾸지 않았다. 사본 `Doc/DB/sql`, 데이터 사전·환경 명세 갱신.
+  2. API (`/api/v1`): `GET /org/tree`, 회사 `/companies`, 팀 `/teams`, 시스템 `/systems`(목록·상세·POST·PUT·`PATCH /{id}/status`·`DELETE ?expectedRowVersion=`), 자산 `/inventory/assets`(목록·상세·POST·PUT·PATCH status·DELETE), 설치 제품 `GET /inventory/software/{id}`·`POST /inventory/manual`(등록·수정 공통 DTO, 출처 MANUAL)·`PATCH /inventory/software/{id}/status`·`POST /inventory/software/{id}/move`, 공통코드 `GET /codes/{group}`·`/admin/codes/{group}[/{code}[/status]]`(group: `product-category`, `asset-type`).
+  3. 권한: 서비스 `@PreAuthorize`로 조회는 VIEWER·AUDITOR, 등록·수정·상태는 OPERATOR, 삭제·공통코드는 ADMIN. 감사자 조회를 위해 `SecurityConfiguration`에 GET 경로 인가(`INVENTORY_READ_PATHS`)를 추가했다. 쓰기는 CSRF 검증 그대로.
+  4. 업무 규칙: 이름 정규화 중복 409·비슷한 이름 경고, 시스템 이관(MOVE 이력, 대상 팀·회사 사용 중), 폐기 시스템에 자산 등록·이관 409(SYSTEM_RETIRED), 하위 항목이 있으면 삭제 409(HAS_CHILDREN), 같은 시스템 호스트명 409·다른 시스템 경고, IP 정규화(RFC 5952, 최대 16), 자산 등록 시 OS를 분류 OS 설치 제품 행으로 저장, 설치 제품 표준 제품 매핑(선택 제품은 사용 중이어야 함, 미선택이면 별칭·이름 일치 1개만 자동 연결, 0개 UNMAPPED, 여러 개 AMBIGUOUS), 버전 원문 보존·미확인 NULL·숫자 점 형식 불일치 "비교 불가" 경고, `instance_key` 서버 생성(SHA-256), 자산당 설치 제품 1,000개 상한, 미사용 근거·점검 제외 사유·확인일(또는 미상) 필수, 논리 자산에서 같은 시스템 실제 사용 중 자산으로만 이동, 설치 제품이 있는 실제 자산은 LOGICAL로 못 바꿈. 공통코드는 코드 불변·예약 코드 사용 중지 409(RESERVED)·사용 중 코드 사용 중지는 건수 확인(CONFIRMATION_REQUIRED) 후 허용. 모든 변경은 `expectedRowVersion` 확인(불일치 409)과 이력·감사 기록을 같은 트랜잭션에서 한다.
+  5. 화면: `vuln/inventory/systems.jsp`·`systems.js`(조직 트리·시스템 목록·상세·대화상자), `vuln/inventory/inventory.jsp`·`inventory.js`(자산 목록·상세·설치 제품·이력·이동), 공통 `inventory-common.js`, 코드 라벨 `code-labels.jspf`, 취약점 설정 [공통코드] 탭(`vuln-settings-codes.js`). 서버 값은 textContent로만 넣는다. [엑셀 등록]·[JSON 등록]·수집기 다운로드는 두지 않았다(D-063 AI-7). 메뉴 "대상 > 회사·팀·시스템", "대상 > 자산·제품".
+  6. 목록 정렬은 공통 `SortRules`(허용 필드만, Mapper `<choose>` 고정 SQL)로 시스템·자산 목록에 적용했다. 기존 DEV-01/02 목록은 DEV-09에서 맞춘다(D-063-13).
+- 변경 파일:
+  - common: `AuditAction`, `AuditObjectType`, `code/vuln`의 `AssetStatus`·`CodeGroup`·`InventorySource`·`OrganizationStatus`·`SoftwareMappingStatus`·`SoftwareStatus`·`SystemCriticality`·`SystemEnvironment`·`SystemStatus`·`VersionStatus`(신규)
+  - persistence `inventory`: `OrganizationMapper`, `InventoryMapper`, `CodeMapper`(Java·XML), `InventoryRows`, `InventoryWrites`(신규)
+  - web: `inventory` 패키지(`OrganizationRules`·`AssetRules`·`SoftwareRules`·`CodeRules`·`InventoryModels`·`InventorySupport`·`OrganizationService`·`InventoryService`·`CodeService`, 신규), `api/inventory`(컨트롤러 3개, 신규), `InventoryPageController`(신규), `support/SortRules`(신규), `ProductRules`(`validCpe`·`validPurl` 공개), `NavItem`, `SecurityConfiguration`, `VulnSettingsPageController`(주석), JSP 3개·JSPF 1개, JS 4개(신규)·`vuln-settings.js`, `settings.jsp`, `app.css`
+  - 테스트: `OrganizationRulesTest`, `AssetRulesTest`, `SoftwareRulesTest`, `CodeRulesTest`, `SortRulesTest`, `InventoryMapperXmlTest`(신규), `NavItemTest`(1개 추가)
+- 검증: 단위 테스트 AI 실행 `mvn -o -pl web -am test` → 215개 통과(실패 0·오류 0·건너뜀 0, BUILD SUCCESS). `InventoryMapperXmlTest`는 DB 없이 Mapper XML 구문, 인터페이스 메서드와 statement 대응, 표본 인자로 만든 SQL의 `#{}` 경로를 확인한다(실제 SQL 실행·컬럼명·권한은 확인하지 못함). INSERT/UPDATE 컬럼과 V011~V013 컬럼 권한은 소스로 대조했다. JS는 `node --check`. migration 적용·화면·권한은 NOT_RUN (개발자 수행 예정, 검증 목록 A~H).
+- 제한: 조직 범위 인가는 역할만 검사한다(D-063-6, 미결정 유지). 과거 점검 스냅샷 동결은 DEV-05. 엑셀·JSON 입력은 DEV-04·DEV-07이 `POST /inventory/manual`과 같은 DTO·규칙을 재사용한다.
+- 롤백: 코드 되돌림. V011~V013 적용 후에는 새 migration으로 테이블·컬럼을 지운다(적용된 migration은 수정하지 않는다).
+- 결정자: 박소명(D-063 결정), Claude Code(세부 구현)
+
 ## 미결정 항목
 
 - 로그인 외 API의 429 요청 제한 대상·기준 (구 UI-20과 함께 보류. sub01에서 필요하면 다시 정함, D-017·D-022 참조. 로그인 요청 제한은 D-022로 결정)

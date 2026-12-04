@@ -22,6 +22,7 @@ public class AdvisoryRevisionRow {
 	private boolean attachmentOnly;
 	private boolean truncated;
 	private int rowVersion;
+	private boolean linked;
 
 	public UUID getId() {
 		return id;
@@ -133,6 +134,15 @@ public class AdvisoryRevisionRow {
 
 	public void setRowVersion(int rowVersion) {
 		this.rowVersion = rowVersion;
+	}
+
+	/** 다른 공지의 재수신으로 연결된 행인지(V007 linked_advisory_id). */
+	public boolean isLinked() {
+		return linked;
+	}
+
+	public void setLinked(boolean linked) {
+		this.linked = linked;
 	}
 
 }

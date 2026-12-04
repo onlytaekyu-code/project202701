@@ -66,3 +66,36 @@ export function setText(node, value) {
 	node.textContent = value === null || value === undefined ? "" : String(value);
 	return node;
 }
+
+/**
+ * 고정(sticky) 상세 칸의 높이를 화면 안에 들어오도록 맞춘다. 상세 칸이 아직 화면 아래쪽에서 시작하면
+ * 고정 높이로는 아래 끝(하단 고정 버튼 줄)이 화면 밖으로 밀리므로, 지금 위치에서 화면 아래까지를 최대 높이로 쓴다.
+ * 값은 CSS 변수 --fit-max-height로만 넘긴다(CSSOM, 마크업 style 속성 아님).
+ * @param {HTMLElement} element 상세 칸
+ */
+export function fitToViewport(element) {
+	const root = getComputedStyle(document.documentElement);
+	const header = parseFloat(root.getPropertyValue("--header-height")) || 56;
+	const gap = parseFloat(root.getPropertyValue("--space-2")) || 16;
+	let pending = false;
+	const update = () => {
+		pending = false;
+		const top = Math.max(element.getBoundingClientRect().top, header + gap);
+		const available = Math.max(240, Math.floor(window.innerHeight - top - gap));
+		element.style.setProperty("--fit-max-height", `${available}px`);
+	};
+	const schedule = () => {
+		if (!pending) {
+			pending = true;
+			window.requestAnimationFrame(update);
+		}
+	};
+	window.addEventListener("scroll", schedule, { passive: true });
+	window.addEventListener("resize", schedule);
+	const main = document.getElementById("main-content");
+	if (main && "ResizeObserver" in window) {
+		// 위쪽 내용(안내·목록)의 높이가 바뀌면 상세 칸의 시작 위치도 바뀐다
+		new ResizeObserver(schedule).observe(main);
+	}
+	update();
+}
